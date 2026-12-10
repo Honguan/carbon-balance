@@ -494,6 +494,17 @@ try {
     assert(selectablePcrText.includes(`${pcrRegistration} 第 2 版`), "Superseding PCR was not offered.");
     assert(!selectablePcrText.includes(`${pcrRegistration} 第 1 版`), "Superseded PCR remained selectable.");
 
+    // Impact analysis (#21): both inventories bound to the superseded version are listed with the reason.
+    await page.goto(`${baseUrl}/Workspace/pcr`, { waitUntil: "networkidle" });
+    const supersededPcrRecord = page.locator("li", { hasText: `${pcrRegistration} 第 1 版` }).filter({ has: page.locator("summary") });
+    await expectVisible(supersededPcrRecord.getByText("綁定盤查：2"), "Superseded PCR did not report its two bound inventories");
+    await supersededPcrRecord.locator("summary", { hasText: "查看受影響盤查專案" }).click();
+    for (const functionalUnit of ["1 件 E2E 產品 A", "1 件 E2E 產品 B"]) {
+        await expectVisible(
+            supersededPcrRecord.locator("details li", { hasText: functionalUnit }).getByText("受影響：PCR 已被新版取代"),
+            `Affected inventory ${functionalUnit} was not listed as superseded`);
+    }
+
     await page.goto(`${baseUrl}/Workspace/pcr`, { waitUntil: "networkidle" });
     const supersedingPcrRecord = page.locator("li", { hasText: `${pcrRegistration} 第 2 版` });
     await supersedingPcrRecord.getByRole("button", { name: "撤回" }).click();
