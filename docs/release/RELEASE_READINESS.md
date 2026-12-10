@@ -24,8 +24,8 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 
 | Issue | 要求／發布影響 | 本次狀態與證據 |
 |---|---|---|
-| [#21](https://github.com/Honguan/carbon-balance/issues/21) | 版本化 PCR／法規規則 | OPEN；PR #31 未合併，須規則與領域證據 |
-| [#22](https://github.com/Honguan/carbon-balance/issues/22) | readiness／送審閘門 | OPEN；須主線功能與拒絕路徑驗收 |
+| [#21](https://github.com/Honguan/carbon-balance/issues/21) | 版本化 PCR／法規規則 | CLOSED（PR #81 尚未合併）；候選須重跑 PCR 選用／驗證／影響分析 E2E，且 PCR 內容仍須領域證據 |
+| [#22](https://github.com/Honguan/carbon-balance/issues/22) | readiness／送審閘門 | CLOSED（PR #81 尚未合併）；候選須重跑阻擋／確認／成功送審 E2E，資料年限與估算比例預設待 DEC-007 |
 | [#23](https://github.com/Honguan/carbon-balance/issues/23) | 品質／不確定性 | OPEN；須獨立參考案例及方法來源 |
 | [#24](https://github.com/Honguan/carbon-balance/issues/24) | 共同資源／allocation | OPEN；須分子分母／共產品守恆 reference cases |
 | [#25](https://github.com/Honguan/carbon-balance/issues/25) | 受控活動／公式 | OPEN；須白名單／資源限額／版本與 reference cases |

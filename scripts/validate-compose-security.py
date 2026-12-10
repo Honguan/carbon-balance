@@ -27,7 +27,7 @@ require_loopback(production, "production")
 
 storage = development.get("services", {}).get("object-storage", {})
 # 4.48 (latest numbered release) carries fixable High Go CVEs; this exact scanned snapshot digest replaces it.
-if storage.get("image", "") != "chrislusf/seaweedfs:dev@sha256:d490b0697f63417258de70d121bcf04a0d6ae38bde09b4fbc40757ab4dcd0a3f":
+if storage.get("image", "") != "chrislusf/seaweedfs:dev@sha256:8a9520ef34ae8b7acc0d7748261d2b76ea56ef6202532019f8a91cd3308061e6":
     fail("development: object storage must use the pinned supported image")
 if {str(port.get("target")) for port in published_ports(storage)} != {"9000"}:
     fail("development: only the S3 API may be published, not storage administration services")
