@@ -574,6 +574,103 @@ try {
         calculationProjectSelect.selectOption(calculationAlternate)
     ]);
 
+    // Readiness gate (#22): a fresh PCR requires only raw materials, so one evidenced activity can reach a real submission.
+    const readinessPcrRegistration = `PCR-READY-${Date.now()}`;
+    await page.goto(`${baseUrl}/Workspace/pcr`, { waitUntil: "networkidle" });
+    for (const stage of ["manufacturing", "distribution", "use", "endOfLife"]) {
+        await page.locator(`select[name="${stage}Requirement"]`).selectOption("Optional");
+    }
+    await page.locator("#registrationNumber").fill(readinessPcrRegistration);
+    await page.locator("#pcrTitle").fill("E2E 送審就緒 PCR");
+    await page.locator("#pcrVersionNumber").fill("1");
+    await page.locator("#pcrApprovalDate").fill("2024-12-01");
+    await page.locator("#pcrValidFrom").fill("2025-01-01");
+    await page.locator("#pcrValidTo").fill("2028-12-31");
+    await page.locator("#sourceReference").fill("https://example.test/e2e-readiness-pcr");
+    await page.locator("#standardCode").fill("ISO 14067");
+    await page.locator("#cccClassification").fill("E2E-CCC");
+    await page.locator("#pcrApplicability").fill("E2E products");
+    await page.locator("#ruleRequirements").fill("E2E readiness rules");
+    await page.locator("#originalDocument").setInputFiles(pcrDocumentPath);
+    await page.getByRole("button", { name: "儲存 PCR 草稿" }).click();
+    await page.getByText("PCR 草稿已建立").waitFor({ state: "visible" });
+    await publishPcrFixture(readinessPcrRegistration, 1);
+
+    await page.goto(`${baseUrl}/Workspace/inventory`, { waitUntil: "networkidle" });
+    await page.locator("#productVersionId").selectOption({ label: "E2E 產品 A 第 1 版" });
+    await page.locator("#pcrVersionId").selectOption({ label: `${readinessPcrRegistration} 第 1 版－E2E 送審就緒 PCR` });
+    await page.locator("#functionalUnit").fill("1 件 E2E 產品 A");
+    await page.getByRole("button", { name: "建立盤查版本" }).click();
+    await page.getByText("盤查專案第 2 版已建立。").waitFor({ state: "visible" });
+    const readyProjectId = new URL(page.url()).searchParams.get("projectVersionId");
+    assert(readyProjectId, "Created inventory was not selected in the URL.");
+
+    const calculationUrl = `${baseUrl}/Workspace/calculation?projectVersionId=${readyProjectId}`;
+    const readinessReport = page.locator("section.readiness-report");
+    const submitButton = page.getByRole("button", { name: "統一提交盤查" });
+    async function expectBlocked(codes, message) {
+        await page.goto(calculationUrl, { waitUntil: "networkidle" });
+        await expectVisible(page.locator("#readiness-heading", { hasText: "尚不可提交" }), `${message}: readiness was not reported as blocked.`);
+        for (const code of codes) {
+            await expectVisible(readinessReport.locator(`li[data-readiness-code="${code}"]`).first(), `${message}: ${code} was not reported.`);
+        }
+        assert(await submitButton.isDisabled(), `${message}: submit stayed enabled while blocked.`);
+    }
+    await expectBlocked(["RDY-CALC-MISSING", "PCR-STAGE-ACTIVITY-REQUIRED", "RDY-STAGE-ACTIVITY"], "Empty inventory");
+    await readinessReport.locator('li[data-readiness-code="RDY-STAGE-ACTIVITY"] a', { hasText: "前往該階段" }).first().click();
+    await expectUrl(page, "/Workspace/lifecycle", "Readiness finding did not link to its lifecycle stage");
+
+    await page.goto(`${baseUrl}/Workspace/lifecycle?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
+    await page.locator('select[name="rawUnitCode"]').first().selectOption("kg");
+    await page.locator('select[name="canonicalUnitCode"]').first().selectOption("kg");
+    await page.locator('select[name="factorVersionId"]').first().selectOption(publishedFactorValue);
+    await page.locator("#activity-raw-material").selectOption("主要原物料");
+    await page.locator("#source-type-raw-material").selectOption("一級數據－供應商提供");
+    await page.locator("#provider-raw-material").selectOption("供應商");
+    await page.locator("#collection-raw-material").selectOption("供應商聲明／問卷");
+    await page.locator("#source-reference-raw-material").fill("E2E-READY-001");
+    await page.locator("#value-raw-material").fill("4");
+    await page.getByRole("button", { name: "儲存活動", exact: true }).click();
+    await page.getByText("活動數據已保存。").waitFor({ state: "visible" });
+    await expectBlocked(["RDY-CALC-MISSING", "RDY-EVIDENCE-MISSING", "RDY-STAGE-ACTIVITY"], "Activity without evidence");
+
+    const evidencePath = path.join(artifactsDirectory, "e2e-readiness-evidence.txt");
+    await fs.writeFile(evidencePath, "Controlled E2E supplier declaration for readiness.", "utf8");
+    await page.goto(`${baseUrl}/Workspace/lifecycle?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
+    await page.locator('input[name="evidenceFile"]').first().setInputFiles(evidencePath);
+    await page.getByRole("button", { name: "掃描並上傳" }).first().click();
+    await page.getByText("佐證檔案已通過惡意程式掃描").waitFor({ state: "visible" });
+
+    for (const stageName of ["製造階段", "配送與銷售階段", "使用階段", "廢棄處理階段"]) {
+        await page.goto(`${baseUrl}/Workspace/inventory?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
+        const stageForm = page.locator("form", { has: page.locator("label", { hasText: `${stageName}適用` }) });
+        await stageForm.locator('input[name="isApplicable"]').uncheck();
+        await stageForm.locator('input[name="reason"]').fill(`E2E：${stageName}不在本次盤查邊界內`);
+        await Promise.all([page.waitForLoadState("networkidle"), stageForm.getByRole("button", { name: "更新階段" }).click()]);
+    }
+    await expectBlocked(["RDY-CALC-MISSING"], "Complete inventory without a calculation");
+
+    await page.getByRole("button", { name: "凍結輸入並計算" }).click();
+    await page.getByText("不可變計算版本已建立。").waitFor({ state: "visible" });
+    await page.goto(calculationUrl, { waitUntil: "networkidle" });
+    assert((await page.locator("#readiness-heading").textContent()).includes("（可提交）"), "Ready inventory was not reported as submittable.");
+    assert(await readinessReport.locator('li[data-readiness-code^="RDY-CALC"], li[data-readiness-code^="PCR-"]').count() === 0,
+        "A current calculation still reported calculation or PCR findings.");
+    await expectVisible(readinessReport.locator('li[data-readiness-code="RDY-STAGE-EXCLUDED"]').first(), "Excluded stages were not reported as warnings.");
+    assert(await submitButton.isEnabled(), "Submit stayed disabled for a ready inventory.");
+    await submitButton.click();
+    await page.getByText("盤查版本已送審。").waitFor({ state: "visible" });
+
+    const submission = await withDatabase(async (client) => (await client.query(
+        `SELECT p.workflow_status, a.metadata_json
+         FROM app.inventory_project_versions p
+         JOIN app.audit_events a ON a.resource_id = p.id AND a.action = 'inventory.submitted'
+         WHERE p.id = $1`, [readyProjectId])).rows);
+    assert(submission.length === 1, `Expected one submission audit event, found ${submission.length}.`);
+    assert(submission[0].workflow_status === "Submitted", `Inventory status after submit was ${submission[0].workflow_status}.`);
+    const submissionMetadata = typeof submission[0].metadata_json === "string" ? JSON.parse(submission[0].metadata_json) : submission[0].metadata_json;
+    assert(/^[0-9a-f]{64}$/.test(submissionMetadata.readinessReportSha256), "Submission audit lacks the readiness report hash.");
+
     }
 
     await page.goto(`${baseUrl}/Identity/Account/Login`, { waitUntil: "domcontentloaded" });
