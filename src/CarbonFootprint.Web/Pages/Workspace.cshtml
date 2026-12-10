@@ -1,5 +1,6 @@
 @page "{section?}/{stage?}"
 @model CarbonFootprint.Web.Pages.WorkspaceModel
+@using CarbonFootprint.Application.Exports
 @using CarbonFootprint.Application.Readiness
 @using CarbonFootprint.Domain.Modules.Calculations
 @using CarbonFootprint.Domain.Modules.Factors
@@ -36,13 +37,6 @@
         InventoryWorkflowStatus.ChangesRequested => "退回補正",
         InventoryWorkflowStatus.Approved => "已核准",
         _ => "其他狀態"
-    };
-    static string ReadinessSeverityName(ReadinessSeverity severity) => severity switch
-    {
-        ReadinessSeverity.BlockingError => "阻擋",
-        ReadinessSeverity.RequiredExplanation => "須說明",
-        ReadinessSeverity.Warning => "警告",
-        _ => "建議"
     };
     string FormalStageName(LifecycleStage stage) => stage switch
     {
@@ -1244,7 +1238,7 @@ else
                                                     @foreach (var finding in group)
                                                     {
                                                         <li data-readiness-code="@finding.Code">
-                                                            <strong>[@ReadinessSeverityName(finding.Severity)] @finding.Code</strong>
+                                                            <strong>[@InventoryDisplayNames.ReadinessSeverity(finding.Severity)] @finding.Code</strong>
                                                             @finding.Message
                                                             <span class="workspace-help">處理方式：@finding.Remediation@(string.IsNullOrWhiteSpace(finding.Owner) ? "" : $"｜資料負責：{finding.Owner}")</span>
                                                             @if (finding.Stage is { } findingStage && finding.EntityType is "ActivityData" or "LifecycleStage")

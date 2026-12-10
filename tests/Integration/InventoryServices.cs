@@ -43,5 +43,5 @@ internal static class InventoryServices
 
     public static IInventoryExport Export(CarbonFootprintDbContext db, IAuthorizationService authorization,
         IInventorySnapshotReader reader, CalculationBuildProvenance provenance) =>
-        new InventoryExportService(db, new OperationAuthorizer(authorization), reader, provenance);
+        new InventoryExportService(db, new OperationAuthorizer(authorization), reader, provenance, Readiness(db));
 }

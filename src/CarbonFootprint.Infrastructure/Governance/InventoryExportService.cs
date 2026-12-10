@@ -2,6 +2,7 @@ using System.Text.Json;
 using CarbonFootprint.Application.Calculations;
 using CarbonFootprint.Application.Exports;
 using CarbonFootprint.Application.Operations;
+using CarbonFootprint.Application.Readiness;
 using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Organizations;
@@ -13,7 +14,7 @@ namespace CarbonFootprint.Infrastructure.Governance;
 /// <summary>Read-only Excel export of an inventory; it never writes to the database.</summary>
 public sealed class InventoryExportService(
     CarbonFootprintDbContext db, IOperationAuthorizer authorizer, IInventorySnapshotReader snapshotReader,
-    CalculationBuildProvenance buildProvenance) : IInventoryExport
+    CalculationBuildProvenance buildProvenance, IInventoryReadiness readiness) : IInventoryExport
 {
     public async Task<ExportOutcome> ExportExcelAsync(
         OperationContext context, Guid projectVersionId, Guid? runId, CancellationToken cancellationToken)
@@ -60,6 +61,12 @@ public sealed class InventoryExportService(
         var evidenceFiles = await db.EvidenceFiles.AsNoTracking()
             .Where(item => evidenceActivityIds.Contains(item.ActivityDataId))
             .OrderBy(item => item.ActivityDataId).ToArrayAsync(cancellationToken);
+        // Readiness reflects current data; the latest submission's acknowledgements and report hash come from the audit trail.
+        var submission = await db.AuditEvents.AsNoTracking()
+            .Where(item => item.ResourceId == project.Id && item.Action == "inventory.submitted")
+            .OrderByDescending(item => item.Timestamp).Select(item => item.MetadataJson).FirstOrDefaultAsync(cancellationToken);
+        var (submittedReportSha256, acknowledgements) = ReadSubmission(submission);
+        var report = await readiness.BuildReportAsync(project.Id, acknowledgements, cancellationToken);
         var summaryRows = new List<IReadOnlyList<object?>>
         {
             new object?[] { "欄位", "內容" },
@@ -73,7 +80,10 @@ public sealed class InventoryExportService(
             new object?[] { "輸入 SHA-256", manifest.Sha256 },
             new object?[] { "係數來源欄位", "來源與名稱參照所引用的係數版本目錄；活動量、係數值、單位與分配比例取自本次匯出快照。" },
             new object?[] { "計算結果", run?.ProductTotal },
-            new object?[] { "結果單位", run is null ? string.Empty : "kgCO2e" }
+            new object?[] { "結果單位", run is null ? string.Empty : "kgCO2e" },
+            new object?[] { "送審就緒檢查", $"依匯出時資料，基準日 {report.AsOf:yyyy-MM-dd}；{(report.CanSubmit ? "可提交" : "尚不可提交")}，阻擋 {report.BlockingCount} 項" },
+            new object?[] { "就緒報告 SHA-256", report.Sha256() },
+            new object?[] { "最近送審時就緒報告 SHA-256", submittedReportSha256 ?? "尚未送審" }
         };
         var activityRows = new List<IReadOnlyList<object?>>
         {
@@ -133,13 +143,39 @@ public sealed class InventoryExportService(
         };
         evidenceRows.AddRange(evidenceFiles.Where(item => string.Equals(references[item.ActivityDataId], item.Sha256, StringComparison.OrdinalIgnoreCase))
             .Select(item => (IReadOnlyList<object?>)new object?[] { item.ActivityDataId, item.OriginalFileName, item.Sha256, item.ScanStatus }));
+        var acknowledgementText = acknowledgements.ToDictionary(item => (item.Code, item.EntityKey), item => item.Justification);
+        var readinessRows = new List<IReadOnlyList<object?>>
+        {
+            new object?[] { "嚴重度", "規則代碼", "階段", "對象類型", "對象 ID", "資料負責", "檢查結果", "處理方式", "送審確認說明" }
+        };
+        readinessRows.AddRange(report.Findings.Select(finding => (IReadOnlyList<object?>)new object?[]
+        {
+            InventoryDisplayNames.ReadinessSeverity(finding.Severity), finding.Code,
+            finding.Stage is { } stage ? InventoryDisplayNames.Stage(stage) : "整體盤查", finding.EntityType, finding.EntityKey,
+            finding.Owner, finding.Message, finding.Remediation,
+            acknowledgementText.GetValueOrDefault((finding.Code, finding.EntityKey))
+        }));
         var workbook = ExcelWorkbook.Create(
         [
             new ExcelSheet("盤查摘要", summaryRows), new ExcelSheet("五階段活動", activityRows),
             new ExcelSheet("使用係數", factorRows), new ExcelSheet("計算結果", resultRows),
-            new ExcelSheet("佐證索引", evidenceRows)
+            new ExcelSheet("佐證索引", evidenceRows), new ExcelSheet("送審就緒檢查", readinessRows)
         ]);
         return new ExportOutcome(OperationStatus.Succeeded, new ExportFile(workbook,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"碳足跡盤查-{(run?.Id ?? project.Id):N}.xlsx"));
+    }
+
+    private static (string? ReportSha256, IReadOnlyList<ReadinessAcknowledgement> Acknowledgements) ReadSubmission(string? metadataJson)
+    {
+        if (metadataJson is null) return (null, []);
+        using var metadata = JsonDocument.Parse(metadataJson);
+        var root = metadata.RootElement;
+        var reportSha256 = root.TryGetProperty("readinessReportSha256", out var hash) ? hash.GetString() : null;
+        var acknowledgements = root.TryGetProperty("readinessAcknowledgements", out var items) && items.ValueKind == JsonValueKind.Array
+            ? items.EnumerateArray().Select(item => new ReadinessAcknowledgement(
+                item.GetProperty("code").GetString()!, item.GetProperty("entityKey").GetString()!,
+                item.GetProperty("justification").GetString()!)).ToArray()
+            : [];
+        return (reportSha256, acknowledgements);
     }
 }

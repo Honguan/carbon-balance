@@ -80,9 +80,9 @@ public sealed class InventoryProjectServiceTests
         await using var db = Db(fixture.OrganizationId);
 
         // Guards return before the snapshot is read.
-        Assert.Equal(OperationStatus.Forbidden, (await new InventoryExportService(db, new Authorizer(false), null!, null!)
+        Assert.Equal(OperationStatus.Forbidden, (await new InventoryExportService(db, new Authorizer(false), null!, null!, null!)
             .ExportExcelAsync(Context(), fixture.ProjectId, null, default)).Status);
-        var export = new InventoryExportService(db, new Authorizer(true), null!, null!);
+        var export = new InventoryExportService(db, new Authorizer(true), null!, null!, null!);
         Assert.Equal(OperationStatus.NotFound, (await export.ExportExcelAsync(Context(), Guid.NewGuid(), null, default)).Status);
         Assert.Equal(OperationStatus.NotFound, (await export.ExportExcelAsync(Context(), fixture.ProjectId, Guid.NewGuid(), default)).Status);
     }

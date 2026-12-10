@@ -648,6 +648,14 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             Assert.DoesNotContain("Corrected", xml, StringComparison.Ordinal);
             Assert.Contains("test-source", xml, StringComparison.Ordinal);
             Assert.NotNull(archive.GetEntry("xl/worksheets/sheet5.xml"));
+            using var summary = new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            var summaryXml = await summary.ReadToEndAsync();
+            Assert.Contains("就緒報告 SHA-256", summaryXml, StringComparison.Ordinal);
+            Assert.Contains("尚未送審", summaryXml, StringComparison.Ordinal);
+            using var readinessSheet = new StreamReader(archive.GetEntry("xl/worksheets/sheet6.xml")!.Open());
+            var readinessXml = await readinessSheet.ReadToEndAsync();
+            Assert.Contains("規則代碼", readinessXml, StringComparison.Ordinal);
+            Assert.Contains("RDY-", readinessXml, StringComparison.Ordinal);
         }
 
         var archiveReport = new ArchiveReportModel(context, new AllowAuthorization())

@@ -1,3 +1,4 @@
+using CarbonFootprint.Application.Readiness;
 using CarbonFootprint.Domain.Modules.Inventories;
 
 namespace CarbonFootprint.Application.Exports;
@@ -13,6 +14,14 @@ public static class InventoryDisplayNames
         LifecycleStage.Use => "使用階段",
         LifecycleStage.EndOfLife => "廢棄處理階段",
         _ => "未定義階段"
+    };
+
+    public static string ReadinessSeverity(ReadinessSeverity severity) => severity switch
+    {
+        Readiness.ReadinessSeverity.BlockingError => "阻擋",
+        Readiness.ReadinessSeverity.RequiredExplanation => "須說明",
+        Readiness.ReadinessSeverity.Warning => "警告",
+        _ => "建議"
     };
 
     public static string ActivityKind(ActivityDataKind kind) => kind switch

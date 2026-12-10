@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Security.Claims;
+using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Application.Operations;
 using CarbonFootprint.Application.Readiness;
 using CarbonFootprint.Domain.Modules.Inventories;
@@ -43,6 +45,53 @@ public sealed class InventoryWorkflowServiceTests
         Assert.Contains("RDY-TEST：blocked", result.Details!);
         await using var verify = Db(organizationId);
         Assert.Equal("Draft", (await verify.InventoryProjectVersions.AsNoTracking().SingleAsync()).WorkflowStatus);
+    }
+
+    [Fact]
+    public async Task Export_IncludesReadinessFindingsWithSubmittedAcknowledgementAndReportHash()
+    {
+        var (organizationId, projectId, _) = await SeedAsync();
+        await using (var seed = Db(organizationId))
+        {
+            // The snapshot behind an export without a run needs a bound PCR.
+            var pcrId = Guid.NewGuid();
+            seed.PcrVersions.Add(new PcrVersionRecord
+            {
+                Id = pcrId,
+                OrganizationId = organizationId,
+                RuleSetId = Guid.NewGuid(),
+                RegistrationNumber = $"PCR-{pcrId:N}",
+                VersionNumber = 1,
+                Title = "Export PCR",
+                PublicationStatus = "Draft",
+                SourceReference = "https://example.test/pcr"
+            });
+            (await seed.InventoryProjectVersions.SingleAsync()).PcrVersionId = pcrId;
+            await seed.SaveChangesAsync();
+        }
+        var explanation = new ReadinessFinding("RDY-ACTIVITY-AGE", ReadinessSeverity.RequiredExplanation, "ActivityData", "activity-1",
+            LifecycleStage.Manufacturing, "supplier", "old data", "explain");
+        var readiness = new StubReadiness(new ReadinessReport([explanation], [], new DateOnly(2026, 12, 1)));
+        await using (var db = Db(organizationId))
+        {
+            Assert.True((await Service(db, organizationId, allowed: true, readiness).SubmitAsync(Context(Guid.NewGuid()), projectId,
+                Version(organizationId, projectId), [new ReadinessAcknowledgement("RDY-ACTIVITY-AGE", "activity-1", "still representative")], default)).Succeeded);
+        }
+
+        await using var exportDb = Db(organizationId);
+        var outcome = await new InventoryExportService(exportDb, new Authorizer(true), new InventorySnapshotReader(exportDb),
+                CalculationBuildProvenance.Create("readiness-export-test", new string('c', 40)), readiness)
+            .ExportExcelAsync(Context(Guid.NewGuid()), projectId, null, default);
+
+        Assert.Equal(OperationStatus.Succeeded, outcome.Status);
+        using var archive = new ZipArchive(new MemoryStream(outcome.File!.Content));
+        var summary = await new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open()).ReadToEndAsync();
+        var sheet = await new StreamReader(archive.GetEntry("xl/worksheets/sheet6.xml")!.Open()).ReadToEndAsync();
+        Assert.Contains(new ReadinessReport([explanation], [], new DateOnly(2026, 12, 1)).Sha256(), summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("尚未送審", summary, StringComparison.Ordinal);
+        Assert.Contains("RDY-ACTIVITY-AGE", sheet, StringComparison.Ordinal);
+        Assert.Contains("須說明", sheet, StringComparison.Ordinal);
+        Assert.Contains("still representative", sheet, StringComparison.Ordinal);
     }
 
     [Fact]
