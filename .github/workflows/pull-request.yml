@@ -254,7 +254,7 @@ jobs:
             --env AWS_ACCESS_KEY_ID=carbon_e2e_storage \
             --env AWS_SECRET_ACCESS_KEY=auth-e2e-storage-password \
             --env S3_BUCKET=carbon-e2e-evidence \
-            chrislusf/seaweedfs:dev@sha256:b8d4b46ca0cb7f9ead62cf7a1bf8f8c1f4fe986676c60f613b52507d097ce09e \
+            chrislusf/seaweedfs:dev@sha256:8a9520ef34ae8b7acc0d7748261d2b76ea56ef6202532019f8a91cd3308061e6 \
             mini -dir=/data -s3.port=9000 -webdav=false -admin.ui=false \
             -s3.port.iceberg=0 -s3.port.lance=0 -master.telemetry=false
 
@@ -290,7 +290,7 @@ jobs:
           docker run --rm --network host --mount "type=bind,source=$env:GITHUB_WORKSPACE,target=/work,readonly" `
             --env RCLONE_CONFIG_SOURCE_TYPE --env RCLONE_CONFIG_SOURCE_PROVIDER --env RCLONE_CONFIG_SOURCE_ENDPOINT `
             --env RCLONE_CONFIG_SOURCE_ACCESS_KEY_ID --env RCLONE_CONFIG_SOURCE_SECRET_ACCESS_KEY `
-            rclone/rclone:beta@sha256:ac304dd088f6407a9e07bb3fd7190dd53c4b1aa0f25a674e57302877b56a2e12 `
+            rclone/rclone:beta@sha256:350389ac1d264c4ebbae160237c1f04e909522d8799b24f646070cccd35c4b8f `
             copyto /work/README.md source:migration-source/organizations/test/evidence/fixture.txt
           if ($LASTEXITCODE -ne 0) { throw 'Unable to seed migration fixture' }
           ./scripts/migrate-object-storage.ps1 -SourceEndpoint http://127.0.0.1:9000 -TargetEndpoint http://127.0.0.1:9000 -SourceBucket migration-source -TargetBucket migration-target -Network host
@@ -596,14 +596,14 @@ jobs:
       - name: Scan object storage image for Critical and High vulnerabilities
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: chrislusf/seaweedfs:dev@sha256:b8d4b46ca0cb7f9ead62cf7a1bf8f8c1f4fe986676c60f613b52507d097ce09e
+          image-ref: chrislusf/seaweedfs:dev@sha256:8a9520ef34ae8b7acc0d7748261d2b76ea56ef6202532019f8a91cd3308061e6
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: 1
       - name: Scan migration tool image for Critical and High vulnerabilities
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: rclone/rclone:beta@sha256:ac304dd088f6407a9e07bb3fd7190dd53c4b1aa0f25a674e57302877b56a2e12
+          image-ref: rclone/rclone:beta@sha256:350389ac1d264c4ebbae160237c1f04e909522d8799b24f646070cccd35c4b8f
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: 1
