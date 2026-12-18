@@ -274,12 +274,18 @@ public sealed class UnitRecord
     public string CompositeExpression { get; set; } = string.Empty;
 }
 
-public sealed class EmissionFactorVersionRecord : IOrganizationOwned
+/// <summary>
+/// A factor version. <see cref="OrganizationId"/> null marks a global official version, stored once and shared read-only
+/// by every organization; otherwise it is the organization's own (custom or override) factor.
+/// </summary>
+public sealed class EmissionFactorVersionRecord
 {
     /// <summary>PostgreSQL xmin; optimistic concurrency token for mutable drafts and workflow state.</summary>
     public uint RowVersion { get; set; }
     public Guid Id { get; set; }
-    public Guid OrganizationId { get; set; }
+    public Guid? OrganizationId { get; set; }
+    /// <summary>Stable identity of the source record within <see cref="SourceReference"/>, used to match re-imports.</summary>
+    public string SourceRecordKey { get; set; } = string.Empty;
     public Guid FactorId { get; set; }
     public int VersionNumber { get; set; }
     public required string Name { get; set; }
@@ -305,6 +311,22 @@ public sealed class EmissionFactorVersionRecord : IOrganizationOwned
     public DateTimeOffset? PublishedAt { get; set; }
     public DateTimeOffset? WithdrawnAt { get; set; }
     public Guid? SupersedesVersionId { get; set; }
+}
+
+/// <summary>An organization's view of one global factor (by logical FactorId); the global master is never modified.</summary>
+public sealed class OrganizationFactorSettingRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; set; }
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid FactorId { get; set; }
+    public bool Hidden { get; set; }
+    public string Alias { get; set; } = string.Empty;
+    /// <summary>Comma-separated <c>ActivityDataKind</c> names the factor may be used for; empty allows all.</summary>
+    public string AllowedActivityKinds { get; set; } = string.Empty;
+    /// <summary>Logical id of the organization's own reviewed factor that replaces this global factor for new use.</summary>
+    public Guid? OverrideFactorId { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 }
 
 public sealed class ActivityDataRecord : IOrganizationOwned

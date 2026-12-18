@@ -915,7 +915,7 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("numerator_unit_code");
 
-                    b.Property<Guid>("OrganizationId")
+                    b.Property<Guid?>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
@@ -972,6 +972,12 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("source_name");
 
+                    b.Property<string>("SourceRecordKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("source_record_key");
+
                     b.Property<string>("SourceReference")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -1018,6 +1024,11 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                     b.HasIndex("FactorId", "VersionNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_emission_factor_versions_factor_id_version_number");
+
+                    b.HasIndex("SourceReference", "SourceRecordKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_emission_factor_versions_source_reference_source_record_key")
+                        .HasFilter("organization_id IS NULL AND publication_status = 'Published' AND source_record_key <> ''");
 
                     b.ToTable("emission_factor_versions", "app");
                 });
@@ -1899,6 +1910,61 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_lifecycle_stage_declarations_inventory_project_version_id_l");
 
                     b.ToTable("lifecycle_stage_declarations", "app");
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.OrganizationFactorSettingRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Alias")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("alias");
+
+                    b.Property<string>("AllowedActivityKinds")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("allowed_activity_kinds");
+
+                    b.Property<Guid>("FactorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("factor_id");
+
+                    b.Property<bool>("Hidden")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hidden");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid?>("OverrideFactorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("override_factor_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_organization_factor_settings");
+
+                    b.HasIndex("OrganizationId", "FactorId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_organization_factor_settings_organization_id_factor_id");
+
+                    b.ToTable("organization_factor_settings", "app");
                 });
 
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.OrganizationInvitationRecord", b =>
@@ -3152,6 +3218,16 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_lifecycle_stage_declarations_inventory_project_versions_inv");
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.OrganizationFactorSettingRecord", b =>
+                {
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.OrganizationRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_factor_settings_organizations_organization_id");
                 });
 
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.OrganizationInvitationRecord", b =>

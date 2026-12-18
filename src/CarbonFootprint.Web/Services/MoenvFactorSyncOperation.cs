@@ -17,7 +17,7 @@ public sealed class MoenvFactorSyncOperation(
         {
             var result = await synchronization.SynchronizeOrganizationAsync(organizationId, context.ActorId, context.CorrelationId, cancellationToken);
             return OperationResult.Success(
-                $"環境部係數同步完成：新增並發布 {result.CreatedCount} 筆、啟用舊草稿 {result.PublishedExistingCount} 筆、未變更 {result.UnchangedCount} 筆、略過 {result.SkippedCount} 筆無法對應的資料。");
+                $"環境部係數（全域目錄）同步完成：新增並發布 {result.CreatedCount} 筆、來源已移除而撤回 {result.WithdrawnCount} 筆、未變更 {result.UnchangedCount} 筆、略過 {result.SkippedCount} 筆無法對應的資料。");
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {

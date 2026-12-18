@@ -191,6 +191,8 @@ public sealed class FactorGovernanceService(
         if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.ManageFactors, requireMfa: true)) return (OperationResult.Forbidden, null);
         var factor = await db.EmissionFactorVersions.SingleOrDefaultAsync(item => item.Id == factorVersionId, cancellationToken);
         if (factor is null) return (OperationResult.NotFound, null);
+        if (factor.OrganizationId is null)
+            return (OperationResult.Invalid("factor", "全域官方係數只能由來源同步更新；請在係數目錄設定隱藏、別名、限制或組織覆寫。"), null);
         if (rowVersion != factor.RowVersion) return (await StaleAsync(context, operation, factor.Id, cancellationToken), null);
         return (null, factor);
     }

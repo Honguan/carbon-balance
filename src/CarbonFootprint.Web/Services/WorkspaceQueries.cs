@@ -59,7 +59,8 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
 
     public async Task<FactorPage> ListFactorsAsync(string? search, int page, CancellationToken cancellationToken)
     {
-        var query = db.EmissionFactorVersions.AsNoTracking();
+        // The organization governs its own factors here; global official factors are managed on /FactorCatalogue.
+        var query = db.EmissionFactorVersions.AsNoTracking().Where(item => item.OrganizationId != null);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
@@ -91,11 +92,25 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
         var factorIds = activities.Select(item => item.FactorVersionId).Distinct().ToArray();
         var referenced = await db.EmissionFactorVersions.AsNoTracking()
             .Where(item => factorIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
+        // Hidden or overridden global factors are not offered, nor pre-global organization copies of a global source record.
         var published = db.EmissionFactorVersions.AsNoTracking()
-            .Where(item => item.PublicationStatus == FactorPublicationStatus.Published.ToString());
+            .Where(item => item.PublicationStatus == FactorPublicationStatus.Published.ToString())
+            .Where(item => item.OrganizationId != null || !db.OrganizationFactorSettings.Any(setting => setting.FactorId == item.FactorId
+                && (setting.Hidden || setting.OverrideFactorId != null)))
+            .Where(item => item.OrganizationId == null || item.SourceType != "government-database" || item.OriginalDocumentSha256 == ""
+                || !db.EmissionFactorVersions.Any(global => global.OrganizationId == null
+                    && global.PublicationStatus == FactorPublicationStatus.Published.ToString()
+                    && global.OriginalDocumentSha256 == item.OriginalDocumentSha256));
         var publishedTotal = await published.CountAsync(cancellationToken);
         var selectable = await published.OrderBy(item => item.Name).ThenBy(item => item.VersionNumber).ThenBy(item => item.Id)
             .Take(MaxSelectableFactors).ToArrayAsync(cancellationToken);
+        var selectableFactorIds = selectable.Select(item => item.FactorId).ToArray();
+        var aliases = await db.OrganizationFactorSettings.AsNoTracking()
+            .Where(setting => selectableFactorIds.Contains(setting.FactorId) && setting.Alias != "")
+            .ToDictionaryAsync(setting => setting.FactorId, setting => setting.Alias, cancellationToken);
+        // Display only: these rows are untracked, so the alias never reaches the global master record.
+        foreach (var item in selectable.Where(item => item.OrganizationId == null && aliases.ContainsKey(item.FactorId)))
+            item.Name = $"{aliases[item.FactorId]}（{item.Name}）";
         return new StageData(activities, editing, evidence, referenced, selectable, publishedTotal);
     }
 

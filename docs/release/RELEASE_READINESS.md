@@ -30,7 +30,7 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 | [#24](https://github.com/Honguan/carbon-balance/issues/24) | 共同資源／allocation | 部分實作（待合併）：`/Allocation` 分配池（質量、能量、經濟、生產時間、設備運轉、面積、直接量測、自訂），比例＝基準值÷總和並守恆檢查，經濟分配須幣別／價格期間／佐證，直接量測與自訂須依據；建立者不可核准、核准後 DB 凍結、新版取代舊版並以 readiness 阻擋引用舊版的活動；活動套用後分配比例與池版本進入 manifest 與封存 allocation-trace。系統擴充、容差值（暫定 1e-12）與匯入套用分配池待領域確認 |
 | [#25](https://github.com/Honguan/carbon-balance/issues/25) | 受控活動／公式 | 部分實作（待合併）：版本化公式目錄取代寫死分支、撤回公式不可用於新資料但可驗算歷史、逐公式自動測試與開發指引 docs/architecture/activity-formulas.md；新活動類別公式待領域確認 |
 | [#26](https://github.com/Honguan/carbon-balance/issues/26) | 多段運輸 | 部分實作（待合併）：運輸活動可標註運輸鏈與第幾段（起訖、方式、等級、燃料、距離來源、裝載率／空回／冷藏、轉運），依方式驗證且同鏈段次唯一；`/TransportChains` 顯示逐段與整鏈排放並標示缺段；路段進入 manifest 與封存 `transport-legs.csv`／工作簿。TTW/WTT/WTW、以燃料量或車公里計算、裝載率／空回調整、路線範本與物流批次匯入待領域確認（ISO 14083） |
-| [#27](https://github.com/Honguan/carbon-balance/issues/27) | 全球官方係數主目錄 | OPEN；須來源批次／租戶啟用與覆寫隔離 |
+| [#27](https://github.com/Honguan/carbon-balance/issues/27) | 全球官方係數主目錄 | 部分實作（待合併）：官方版本只存一份（organization_id 為空），組織可隱藏、別名、限用活動類型或以本組織已發布係數覆寫，主檔不變；同步以穩定來源鍵比對、版本化變更、撤回已移除紀錄並序列化執行；全域寫入僅限系統範圍；`/FactorCatalogue` 列出受影響盤查。既有組織副本保留不動；來源批次人工核可與其他資料庫接入待領域確認，見 ADR 0014 |
 | [#28](https://github.com/Honguan/carbon-balance/issues/28) | 多文件證據鏈／hash | 已實作（待合併）；保存期限與 PCR／查驗紀錄連結待領域確認與 #29／#30，見 ADR 0012 |
 | [#29](https://github.com/Honguan/carbon-balance/issues/29) | 查驗工作流 | 已實作（待合併）：集中狀態表、職責分離、審查發現、送審週期、外部查驗紀錄、發布／取代／過期／撤銷；通知與排程到期未做，見 ADR 0013 |
 | [#30](https://github.com/Honguan/carbon-balance/issues/30) | 查驗封存包／影響分析 | 已實作（待合併）：v2 封存包（逐檔 hash、封存摘要入稽核、決定性重產）、跨版本比較與熱點、情境試算、變更影響清單，見 docs/architecture/verification-archive.md |

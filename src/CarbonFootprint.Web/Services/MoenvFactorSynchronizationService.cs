@@ -10,14 +10,14 @@ namespace CarbonFootprint.Web.Services;
 public sealed record MoenvFactorSynchronizationResult(
     int CreatedCount,
     int UnchangedCount,
-    int PublishedExistingCount,
+    int WithdrawnCount,
     int SkippedCount);
 
 public sealed record MoenvDeploymentSynchronizationResult(
     int OrganizationCount,
     int CreatedCount,
     int UnchangedCount,
-    int PublishedExistingCount,
+    int WithdrawnCount,
     int SkippedCount);
 
 public sealed class MoenvFactorSynchronizationService
@@ -56,7 +56,7 @@ public sealed class MoenvFactorSynchronizationService
     {
         var result = await SynchronizeAsync([organizationId], actorId, correlationId, cancellationToken);
         return new MoenvFactorSynchronizationResult(result.CreatedCount, result.UnchangedCount,
-            result.PublishedExistingCount, result.SkippedCount);
+            result.WithdrawnCount, result.SkippedCount);
     }
 
     private async Task<MoenvDeploymentSynchronizationResult> SynchronizeAsync(
@@ -72,7 +72,7 @@ public sealed class MoenvFactorSynchronizationService
             var completedOrganizations = 0;
             var created = 0;
             var unchanged = 0;
-            var published = 0;
+            var withdrawn = 0;
 
             async Task RecordOutcomeAsync(string outcome, Exception? error = null, int retryAfterSeconds = 0)
             {
@@ -93,7 +93,7 @@ public sealed class MoenvFactorSynchronizationService
                         ["SourceVersions"] = sourceVersions,
                         ["CreatedCount"] = created,
                         ["UnchangedCount"] = unchanged,
-                        ["PublishedExistingCount"] = published,
+                        ["WithdrawnCount"] = withdrawn,
                         ["SkippedCount"] = download?.SkippedCount,
                         ["ErrorCode"] = error?.Data["MoenvErrorCode"] as string ?? error?.GetType().Name,
                         ["HttpStatusCode"] = (int?)(error as HttpRequestException)?.StatusCode,
@@ -118,16 +118,13 @@ public sealed class MoenvFactorSynchronizationService
                 sourceVersions = download.Records.Select(record => $"CFP_P_02-{record.AnnouncementYear?.ToString() ?? "未標示年份"}")
                     .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
                 phase = "apply";
-                foreach (var organizationId in organizationIds)
-                {
-                    var result = await SynchronizeOrganizationAsync(organizationId, actorId, correlationId, download, cancellationToken);
-                    created += result.CreatedCount;
-                    unchanged += result.UnchangedCount;
-                    published += result.PublishedExistingCount;
-                    completedOrganizations++;
-                }
+                var result = await SynchronizeGlobalCatalogueAsync(actorId, correlationId, download, cancellationToken);
+                created = result.CreatedCount;
+                unchanged = result.UnchangedCount;
+                withdrawn = result.WithdrawnCount;
+                completedOrganizations = organizationIds.Length;
                 await RecordOutcomeAsync("completed");
-                return new MoenvDeploymentSynchronizationResult(organizationIds.Length, created, unchanged, published, download.SkippedCount);
+                return new MoenvDeploymentSynchronizationResult(organizationIds.Length, created, unchanged, withdrawn, download.SkippedCount);
             }
             catch (Exception exception)
             {
@@ -146,113 +143,65 @@ public sealed class MoenvFactorSynchronizationService
         }
     }
 
-    private async Task<MoenvFactorSynchronizationResult> SynchronizeOrganizationAsync(
-        Guid organizationId,
-        Guid? actorId,
-        string correlationId,
-        MoenvFactorDownload download,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// Applies the download to the global catalogue once, whichever organization asked: versions are stored with no
+    /// organization, matched by stable source record key, superseded when the record changes and withdrawn when the
+    /// record disappears from a non-empty download. Organization copies from before the global catalogue are left as
+    /// they are so historical references keep their values.
+    /// </summary>
+    private async Task<MoenvFactorSynchronizationResult> SynchronizeGlobalCatalogueAsync(
+        Guid? actorId, string correlationId, MoenvFactorDownload download, CancellationToken cancellationToken)
     {
-        await using var dbContext = new CarbonFootprintDbContext(
-            _dbContextOptions,
-            new ExplicitOrganizationScope(organizationId));
-        var allFactors = await dbContext.EmissionFactorVersions.ToArrayAsync(cancellationToken);
-        var synchronizedFactors = allFactors
-            .Where(IsSynchronizedFactorVersion)
-            .ToArray();
-        var groupedFactors = synchronizedFactors
-            .GroupBy(
-                item => BuildExternalFactorKey(item.Name, item.DenominatorUnitCode, item.SourceName),
-                StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderByDescending(item => item.VersionNumber).First(),
-                StringComparer.Ordinal);
+        await using var dbContext = new CarbonFootprintDbContext(_dbContextOptions, new UnscopedOrganizationScope());
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // Serializes concurrent synchronizations so two requests cannot both create the same new factor.
+        await dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtext('global-factor-catalogue'))", cancellationToken);
+        var globalVersions = await dbContext.EmissionFactorVersions.IgnoreQueryFilters()
+            .Where(item => item.OrganizationId == null && item.SourceReference == MoenvFactorClient.DatasetReference)
+            .ToArrayAsync(cancellationToken);
+        var latestByKey = globalVersions.GroupBy(item => item.SourceRecordKey, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.MaxBy(item => item.VersionNumber)!, StringComparer.Ordinal);
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
         var createdCount = 0;
         var unchangedCount = 0;
-        var publishedExistingCount = 0;
         foreach (var source in download.Records)
         {
-            var sourceName = string.IsNullOrWhiteSpace(source.DepartmentName)
-                ? "環境部氣候變遷署"
-                : source.DepartmentName.Trim();
+            var sourceName = string.IsNullOrWhiteSpace(source.DepartmentName) ? "環境部氣候變遷署" : source.DepartmentName.Trim();
+            // shortcut: CFP_P_02 has no record id, so name+unit+department is the stable key; a renamed record becomes a new factor.
             var key = BuildExternalFactorKey(source.Name, source.DenominatorUnitCode, sourceName);
-            groupedFactors.TryGetValue(key, out var current);
+            if (!seenKeys.Add(key)) continue;
+            latestByKey.TryGetValue(key, out var current);
             var datasetVersion = $"CFP_P_02-{source.AnnouncementYear?.ToString() ?? "未標示年份"}";
-            var matchesCurrentSource = current is not null
+            if (current is not null
+                && current.PublicationStatus == FactorPublicationStatus.Published.ToString()
                 && current.Value == source.Value
                 && string.Equals(current.SourceDatasetVersion, datasetVersion, StringComparison.Ordinal)
-                && string.Equals(current.OriginalDocumentSha256, source.SourceRecordSha256, StringComparison.Ordinal);
-            if (matchesCurrentSource)
+                && string.Equals(current.OriginalDocumentSha256, source.SourceRecordSha256, StringComparison.Ordinal))
             {
-                if (current!.PublicationStatus == FactorPublicationStatus.Draft.ToString())
-                {
-                    var existingPublishedAt = DateTimeOffset.UtcNow;
-                    WithdrawPublishedVersions(
-                        dbContext,
-                        allFactors,
-                        current.FactorId,
-                        current.Id,
-                        actorId,
-                        correlationId,
-                        existingPublishedAt);
-                    current.PublicationStatus = FactorPublicationStatus.Published.ToString();
-                    current.ReviewStatus = FactorReviewStatus.NotRequired.ToString();
-                    current.ReviewedBy = null;
-                    current.ReviewedAt = null;
-                    current.PublishedAt = existingPublishedAt;
-                    AddFactorAudit(dbContext,
-                        organizationId,
-                        actorId,
-                        correlationId,
-                        "factor.version.auto-published",
-                        current.Id,
-                        existingPublishedAt);
-                    publishedExistingCount++;
-                }
-                else
-                {
-                    unchangedCount++;
-                }
-
+                unchangedCount++;
                 continue;
             }
 
-            var factorVersionId = Guid.NewGuid();
             var publishedAt = DateTimeOffset.UtcNow;
-            var factorId = current?.FactorId ?? Guid.NewGuid();
-            var latestVersion = current is null
-                ? null
-                : allFactors
-                    .Where(item => item.FactorId == factorId)
-                    .OrderByDescending(item => item.VersionNumber)
-                    .First();
-            if (current is not null)
+            if (current is { } predecessor && predecessor.PublicationStatus == FactorPublicationStatus.Published.ToString())
             {
-                WithdrawPublishedVersions(
-                    dbContext,
-                    allFactors,
-                    factorId,
-                    excludedVersionId: null,
-                    actorId,
-                    correlationId,
-                    publishedAt);
+                Withdraw(dbContext, predecessor, "factor.version.auto-withdrawn", actorId, correlationId, publishedAt);
+                // Release the one-published-per-key index before the successor is inserted.
+                await dbContext.SaveChangesAsync(cancellationToken);
             }
-
             var factor = new EmissionFactorVersionRecord
             {
-                Id = factorVersionId,
-                OrganizationId = organizationId,
-                FactorId = factorId,
-                VersionNumber = (latestVersion?.VersionNumber ?? 0) + 1,
+                Id = Guid.NewGuid(),
+                OrganizationId = null,
+                SourceRecordKey = key,
+                FactorId = current?.FactorId ?? Guid.NewGuid(),
+                VersionNumber = (current?.VersionNumber ?? 0) + 1,
                 Name = source.Name,
                 Value = source.Value,
                 NumeratorUnitCode = "kgCO2e",
                 DenominatorUnitCode = source.DenominatorUnitCode,
                 Geography = "TW",
-                ValidFrom = source.AnnouncementYear.HasValue
-                    ? new DateOnly(source.AnnouncementYear.Value, 1, 1)
-                    : null,
+                ValidFrom = source.AnnouncementYear.HasValue ? new DateOnly(source.AnnouncementYear.Value, 1, 1) : null,
                 ValidTo = null,
                 PublicationStatus = FactorPublicationStatus.Published.ToString(),
                 SourceDatasetVersion = datasetVersion,
@@ -265,77 +214,55 @@ public sealed class MoenvFactorSynchronizationService
                 OriginalDocumentSha256 = source.SourceRecordSha256,
                 Applicability = "環境部公開資料的宣告單位已對應受控單位；選用時仍須確認盤查邊界與適用性。",
                 ReviewStatus = FactorReviewStatus.NotRequired.ToString(),
-                ReviewedBy = null,
-                ReviewedAt = null,
                 PublishedAt = publishedAt,
-                SupersedesVersionId = latestVersion?.Id
+                SupersedesVersionId = current?.Id
             };
             dbContext.EmissionFactorVersions.Add(factor);
-            AddFactorAudit(dbContext,
-                organizationId,
-                actorId,
-                correlationId,
-                "factor.version.synced",
-                factorVersionId,
-                publishedAt);
-            groupedFactors[key] = factor;
+            AuditSystem(dbContext, factor, "factor.version.synced", actorId, correlationId);
+            latestByKey[key] = factor;
             createdCount++;
         }
 
-        new AuditWriter(dbContext).Append("factor.synchronization.completed", "Organization", organizationId,
-            organizationId, actorId, null, null, "Synchronization summary; mutations recorded per factor version",
+        var removedCount = 0;
+        if (download.Records.Count > 0)
+        {
+            foreach (var removed in latestByKey.Values.Where(item => !seenKeys.Contains(item.SourceRecordKey)
+                         && item.PublicationStatus == FactorPublicationStatus.Published.ToString()))
+            {
+                Withdraw(dbContext, removed, "factor.version.source-removed", actorId, correlationId, DateTimeOffset.UtcNow);
+                removedCount++;
+            }
+        }
+
+        new AuditWriter(dbContext).AppendSystem("factor.synchronization.applied", "FactorCatalogue", Guid.Empty, actorId,
+            MoenvFactorClient.DatasetReference, null, null, "Global catalogue synchronization summary; mutations recorded per factor version",
             correlationId, operation: "attempt", metadata: new Dictionary<string, object?>
             {
-                ["SourceReference"] = MoenvFactorClient.DatasetReference,
                 ["CreatedCount"] = createdCount,
                 ["UnchangedCount"] = unchangedCount,
-                ["PublishedExistingCount"] = publishedExistingCount,
+                ["WithdrawnRemovedCount"] = removedCount,
                 ["SkippedCount"] = download.SkippedCount
             });
         await dbContext.SaveChangesAsync(cancellationToken);
-        return new MoenvFactorSynchronizationResult(
-            createdCount,
-            unchangedCount,
-            publishedExistingCount,
-            download.SkippedCount);
+        await transaction.CommitAsync(cancellationToken);
+        return new MoenvFactorSynchronizationResult(createdCount, unchangedCount, removedCount, download.SkippedCount);
     }
 
-    private static void WithdrawPublishedVersions(
-        CarbonFootprintDbContext dbContext,
-        IReadOnlyList<EmissionFactorVersionRecord> existingFactors,
-        Guid factorId,
-        Guid? excludedVersionId,
-        Guid? actorId,
-        string correlationId,
-        DateTimeOffset withdrawnAt)
+    private static void Withdraw(CarbonFootprintDbContext dbContext, EmissionFactorVersionRecord factor, string action,
+        Guid? actorId, string correlationId, DateTimeOffset withdrawnAt)
     {
-        foreach (var predecessor in existingFactors.Where(item =>
-                     item.FactorId == factorId
-                     && item.Id != excludedVersionId
-                     && item.PublicationStatus == FactorPublicationStatus.Published.ToString()))
-        {
-            predecessor.PublicationStatus = FactorPublicationStatus.Withdrawn.ToString();
-            predecessor.WithdrawnAt = withdrawnAt;
-            AddFactorAudit(dbContext,
-                predecessor.OrganizationId,
-                actorId,
-                correlationId,
-                "factor.version.auto-withdrawn",
-                predecessor.Id,
-                withdrawnAt);
-        }
+        factor.PublicationStatus = FactorPublicationStatus.Withdrawn.ToString();
+        factor.WithdrawnAt = withdrawnAt;
+        AuditSystem(dbContext, factor, action, actorId, correlationId);
     }
 
-    private static void AddFactorAudit(CarbonFootprintDbContext dbContext,
-        Guid organizationId,
-        Guid? actorId,
-        string correlationId,
-        string action,
-        Guid resourceId,
-        DateTimeOffset timestamp)
+    private static void AuditSystem(CarbonFootprintDbContext dbContext, EmissionFactorVersionRecord factor, string action,
+        Guid? actorId, string correlationId)
     {
-        var factor = dbContext.EmissionFactorVersions.Local.Single(item => item.Id == resourceId);
-        new AuditWriter(dbContext).AppendTracked(action, dbContext.Entry(factor), actorId,
+        dbContext.ChangeTracker.DetectChanges();
+        var entry = dbContext.Entry(factor);
+        new AuditWriter(dbContext).AppendSystem(action, "EmissionFactorVersion", factor.Id, actorId, MoenvFactorClient.DatasetReference,
+            entry.State == EntityState.Added ? null : AuditProjection.Capture(entry, original: true), AuditProjection.Capture(entry),
             "Controlled MOENV source synchronization", correlationId,
             metadata: new Dictionary<string, object?> { ["sourceRecordSha256"] = factor.OriginalDocumentSha256 });
     }
@@ -343,30 +270,4 @@ public sealed class MoenvFactorSynchronizationService
     private static string BuildExternalFactorKey(string name, string unitCode, string sourceName) =>
         $"{name.Trim()}\u001f{unitCode.Trim()}\u001f{sourceName.Trim()}";
 
-    private static bool IsSynchronizedFactorVersion(EmissionFactorVersionRecord factor)
-    {
-        if (!string.Equals(
-                factor.SourceReference,
-                MoenvFactorClient.DatasetReference,
-                StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        if (factor.ReviewStatus == FactorReviewStatus.NotRequired.ToString())
-        {
-            return true;
-        }
-
-        return factor.ReviewStatus is nameof(FactorReviewStatus.Pending) or nameof(FactorReviewStatus.Approved)
-            && factor.SourceType == "government-database"
-            && factor.DatasetName == "環境部碳足跡排放係數"
-            && factor.OriginalDocumentSha256.Length == 64
-            && factor.OriginalDocumentName == $"CFP_P_02-record-{factor.OriginalDocumentSha256[..12]}.json";
-    }
-
-    private sealed record ExplicitOrganizationScope(Guid Value) : IOrganizationScope
-    {
-        public Guid? OrganizationId => Value;
-    }
 }

@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.AddScoped<IInventorySnapshotReader, InventorySnapshotReader>();
         services.AddScoped<IPcrGovernance, PcrGovernanceService>();
         services.AddScoped<IFactorGovernance, FactorGovernanceService>();
+        services.AddScoped<CarbonFootprint.Application.Factors.IFactorCatalogueSettings, FactorCatalogueSettingsService>();
         services.AddScoped<IInventoryReadiness, InventoryReadinessService>();
         services.AddScoped<IInventoryWorkflow, InventoryWorkflowService>();
         services.AddScoped<IInventoryCalculation, InventoryCalculationService>();

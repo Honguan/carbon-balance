@@ -39,10 +39,20 @@ public sealed class ActivityDataService(
         var project = await db.InventoryProjectVersions.SingleOrDefaultAsync(
             item => item.Id == input.InventoryProjectVersionId && item.OrganizationId == organizationId, cancellationToken);
         var factor = await db.EmissionFactorVersions.SingleOrDefaultAsync(
-            item => item.Id == input.FactorVersionId && item.OrganizationId == organizationId
+            item => item.Id == input.FactorVersionId && (item.OrganizationId == organizationId || item.OrganizationId == null)
                 && item.PublicationStatus == FactorPublicationStatus.Published.ToString(),
             cancellationToken);
         if (project is null || factor is null) return Invalid("所選盤查版本或排放係數不存在於目前組織。");
+        if (factor.OrganizationId is null && existing?.FactorVersionId != factor.Id
+            && await db.OrganizationFactorSettings.SingleOrDefaultAsync(item => item.FactorId == factor.FactorId, cancellationToken) is { } setting)
+        {
+            // Settings govern new selections; an activity keeping its current factor stays editable.
+            if (setting.Hidden) return Invalid("此全域係數已被組織隱藏，不可用於新活動。");
+            if (setting.OverrideFactorId is not null) return Invalid("此全域係數已由組織覆寫係數取代，請改選覆寫係數。");
+            var allowed = setting.AllowedActivityKinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (allowed.Length > 0 && !allowed.Contains(input.ActivityKind.ToString(), StringComparer.Ordinal))
+                return Invalid("此全域係數已被組織限制，不適用於此活動類型。");
+        }
         if (!AllowsEditing(project)) return Invalid("盤查已送審或核准，不可再新增活動資料。");
 
         var stageDeclaration = await db.LifecycleStageDeclarations.SingleOrDefaultAsync(

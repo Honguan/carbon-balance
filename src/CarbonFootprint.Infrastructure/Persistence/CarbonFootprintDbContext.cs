@@ -30,6 +30,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
     public DbSet<LifecycleStageDeclarationRecord> LifecycleStageDeclarations => Set<LifecycleStageDeclarationRecord>();
     public DbSet<UnitRecord> Units => Set<UnitRecord>();
     public DbSet<EmissionFactorVersionRecord> EmissionFactorVersions => Set<EmissionFactorVersionRecord>();
+    public DbSet<OrganizationFactorSettingRecord> OrganizationFactorSettings => Set<OrganizationFactorSettingRecord>();
     public DbSet<ActivityDataRecord> ActivityData => Set<ActivityDataRecord>();
     public DbSet<InventoryReviewCycleRecord> InventoryReviewCycles => Set<InventoryReviewCycleRecord>();
     public DbSet<InventoryReviewFindingRecord> InventoryReviewFindings => Set<InventoryReviewFindingRecord>();
@@ -60,7 +61,8 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
                      typeof(OrganizationInvitationRecord), typeof(InventoryProjectVersionRecord),
                      typeof(PcrVersionRecord), typeof(LifecycleStageDeclarationRecord),
                      typeof(EmissionFactorVersionRecord),
-                     typeof(InventoryReviewFindingRecord), typeof(InventoryVerificationRecord), typeof(AllocationPoolRecord)
+                     typeof(InventoryReviewFindingRecord), typeof(InventoryVerificationRecord), typeof(AllocationPoolRecord),
+                     typeof(OrganizationFactorSettingRecord)
                  })
         {
             builder.Entity(type).Property(nameof(InventoryProjectVersionRecord.RowVersion))
@@ -463,7 +465,20 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.Property(item => item.Applicability).HasMaxLength(2000);
             entity.Property(item => item.ReviewStatus).HasMaxLength(30);
             entity.HasIndex(item => new { item.FactorId, item.VersionNumber }).IsUnique();
+            entity.Property(item => item.SourceRecordKey).HasMaxLength(500);
+            // One published global version per source record; concurrent synchronizations cannot duplicate it.
+            entity.HasIndex(item => new { item.SourceReference, item.SourceRecordKey }).IsUnique()
+                .HasFilter("organization_id IS NULL AND publication_status = 'Published' AND source_record_key <> ''");
             entity.HasOne<EmissionFactorVersionRecord>().WithMany().HasForeignKey(item => item.SupersedesVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<OrganizationFactorSettingRecord>(entity =>
+        {
+            entity.ToTable("organization_factor_settings");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Alias).HasMaxLength(500);
+            entity.Property(item => item.AllowedActivityKinds).HasMaxLength(500);
+            entity.HasIndex(item => new { item.OrganizationId, item.FactorId }).IsUnique();
+            entity.HasOne<OrganizationRecord>().WithMany().HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 
@@ -594,7 +609,9 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
         builder.Entity<PcrVersionRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<PcrStageRuleRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<LifecycleStageDeclarationRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
-        builder.Entity<EmissionFactorVersionRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
+        builder.Entity<EmissionFactorVersionRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null
+            && (item.OrganizationId == null || item.OrganizationId == _organizationScope.OrganizationId));
+        builder.Entity<OrganizationFactorSettingRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<ActivityDataRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<EvidenceDocumentRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<EvidenceDocumentVersionRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
@@ -666,6 +683,17 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             if (hasPublishedStageRuleChange)
             {
                 throw new InvalidOperationException("已發布或撤回的 PCR 階段規則不可修改；請建立新版本。");
+            }
+        }
+
+        // Global factor versions are written only by the unscoped system catalogue; organizations write only their own.
+        foreach (var entry in ChangeTracker.Entries<EmissionFactorVersionRecord>()
+                     .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        {
+            if (entry.Entity.OrganizationId != _organizationScope.OrganizationId
+                || entry.State == EntityState.Modified && !Equals(entry.Property(item => item.OrganizationId).OriginalValue, entry.Entity.OrganizationId))
+            {
+                throw new InvalidOperationException("資料寫入不符合目前組織範圍。");
             }
         }
 
