@@ -1002,6 +1002,36 @@ else
                                             <label class="form-label" for="allocation-@stageSection.Slug">分配比例（0～1）</label>
                                             <input class="form-control" id="allocation-@stageSection.Slug" name="allocationFactor" type="number" min="0.000000000000001" max="1" step="any" value="1" required />
                                         </div>
+                                        @{
+                                            var editingQuality = Model.EditingActivity?.QualityAssessmentJson is { } qualityJson
+                                                ? System.Text.Json.JsonSerializer.Deserialize<CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment>(qualityJson) : null;
+                                        }
+                                        <fieldset class="lifecycle-field lifecycle-field--wide">
+                                            <legend class="h6">結構化資料品質與不確定度（選填；五個面向 1＝最佳、5＝最差，全部「未評估」表示不填）</legend>
+                                            <div class="row g-2">
+                                                @foreach (var (field, label, current) in new[] { ("Reliability", "可靠度", editingQuality?.Reliability), ("Completeness", "完整性", editingQuality?.Completeness), ("Temporal", "時間代表性", editingQuality?.Temporal), ("Geographical", "地理代表性", editingQuality?.Geographical), ("Technological", "技術代表性", editingQuality?.Technological) })
+                                                {
+                                                    <div class="col-md-2">
+                                                        <label class="form-label" for="dq-@field-@stageSection.Slug">@label</label>
+                                                        <select class="form-select" id="dq-@field-@stageSection.Slug" name="qualityAssessment.@field">
+                                                            <option value="0">未評估</option>
+                                                            @for (var score = 1; score <= 5; score++) { <option value="@score" selected="@(current == score)">@score</option> }
+                                                        </select>
+                                                    </div>
+                                                }
+                                                <div class="col-md-2">
+                                                    <label class="form-label" for="dq-category-@stageSection.Slug">資料類別</label>
+                                                    <select class="form-select" id="dq-category-@stageSection.Slug" name="qualityAssessment.Category">
+                                                        @foreach (var (category, label) in new[] { ("Measured", "量測"), ("Calculated", "計算"), ("SupplierSpecific", "供應商特定"), ("Estimated", "估算"), ("Proxy", "替代資料") })
+                                                        {
+                                                            <option value="@category" selected="@(editingQuality?.Category.ToString() == category)">@label</option>
+                                                        }
+                                                    </select>
+                                                </div>
+                                                <div class="col-md-3"><label class="form-label" for="dq-ua-@stageSection.Slug">活動量相對不確定度（0～1）</label><input class="form-control" id="dq-ua-@stageSection.Slug" name="qualityAssessment.ActivityUncertainty" type="number" step="any" min="0" max="1" value="@editingQuality?.ActivityUncertainty" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="dq-uf-@stageSection.Slug">係數相對不確定度（0～1）</label><input class="form-control" id="dq-uf-@stageSection.Slug" name="qualityAssessment.FactorUncertainty" type="number" step="any" min="0" max="1" value="@editingQuality?.FactorUncertainty" /></div>
+                                            </div>
+                                        </fieldset>
                                         @if (Model.AllocationPoolOptions.Count > 0)
                                         {
                                             <div class="lifecycle-field">
@@ -1046,6 +1076,7 @@ else
                                 <a class="btn btn-sm btn-link" asp-page="/Import" asp-route-projectVersionId="@Model.ProjectVersionId">批次匯入活動（CSV／XLSX）</a>
                                 <a class="btn btn-sm btn-link" asp-page="/Allocation">共用資源分配池</a>
                                 <a class="btn btn-sm btn-link" asp-page="/TransportChains" asp-route-projectVersionId="@Model.ProjectVersionId">多段運輸鏈</a>
+                                <a class="btn btn-sm btn-link" asp-page="/Quality" asp-route-projectVersionId="@Model.ProjectVersionId">資料品質與不確定度</a>
 
                                 <div class="lifecycle-saved-data">
                                     <h4>已儲存的@(FormalStageName(stageSection.Stage))資料</h4>

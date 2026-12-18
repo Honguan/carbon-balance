@@ -26,7 +26,7 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 |---|---|---|
 | [#21](https://github.com/Honguan/carbon-balance/issues/21) | 版本化 PCR／法規規則 | CLOSED（PR #81 尚未合併）；候選須重跑 PCR 選用／驗證／影響分析 E2E，且 PCR 內容仍須領域證據 |
 | [#22](https://github.com/Honguan/carbon-balance/issues/22) | readiness／送審閘門 | CLOSED（PR #81 尚未合併）；候選須重跑阻擋／確認／成功送審 E2E，資料年限與估算比例預設待 DEC-007 |
-| [#23](https://github.com/Honguan/carbon-balance/issues/23) | 品質／不確定性 | OPEN；須獨立參考案例及方法來源 |
+| [#23](https://github.com/Honguan/carbon-balance/issues/23) | 品質／不確定性 | 部分實作（待合併）：五面向 1～5 評分與資料類別（規則版本 `dqi-pedigree-mean-v1`）、活動量／係數相對不確定度、區間法結果範圍、不確定度貢獻排序與各類別排放占比；評估凍結於 manifest，`/Quality` 由計算版本重算。評分權重、信賴區間與蒙地卡羅待領域確認，見 docs/architecture/data-quality.md |
 | [#24](https://github.com/Honguan/carbon-balance/issues/24) | 共同資源／allocation | 部分實作（待合併）：`/Allocation` 分配池（質量、能量、經濟、生產時間、設備運轉、面積、直接量測、自訂），比例＝基準值÷總和並守恆檢查，經濟分配須幣別／價格期間／佐證，直接量測與自訂須依據；建立者不可核准、核准後 DB 凍結、新版取代舊版並以 readiness 阻擋引用舊版的活動；活動套用後分配比例與池版本進入 manifest 與封存 allocation-trace。系統擴充、容差值（暫定 1e-12）與匯入套用分配池待領域確認 |
 | [#25](https://github.com/Honguan/carbon-balance/issues/25) | 受控活動／公式 | 部分實作（待合併）：版本化公式目錄取代寫死分支、撤回公式不可用於新資料但可驗算歷史、逐公式自動測試與開發指引 docs/architecture/activity-formulas.md；新活動類別公式待領域確認 |
 | [#26](https://github.com/Honguan/carbon-balance/issues/26) | 多段運輸 | 部分實作（待合併）：運輸活動可標註運輸鏈與第幾段（起訖、方式、等級、燃料、距離來源、裝載率／空回／冷藏、轉運），依方式驗證且同鏈段次唯一；`/TransportChains` 顯示逐段與整鏈排放並標示缺段；路段進入 manifest 與封存 `transport-legs.csv`／工作簿。TTW/WTT/WTW、以燃料量或車公里計算、裝載率／空回調整、路線範本與物流批次匯入待領域確認（ISO 14083） |

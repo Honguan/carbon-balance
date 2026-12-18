@@ -1,0 +1,56 @@
+@page
+@model CarbonFootprint.Web.Pages.QualityModel
+@{
+    ViewData["Title"] = "資料品質與不確定度";
+    string CategoryName(string key) => key switch
+    {
+        "Measured" => "量測", "Calculated" => "計算", "SupplierSpecific" => "供應商特定", "Estimated" => "估算", "Proxy" => "替代資料", _ => "未評估"
+    };
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">計算結果 / 資料品質</p>
+    <h1>資料品質與不確定度</h1>
+    <p>依最新計算版本凍結的輸入重算。評分＝五面向平均（1 最佳），規則版本 @CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment.CurrentRulesVersion，權重待領域確認。範圍以區間法逐筆取活動量與係數的上下限相乘後加總，是保守的最差情況範圍，不是統計信賴區間。</p>
+    <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-projectVersionId="@Model.ProjectVersionId">返回生命週期盤查</a>
+</header>
+
+@if (Model.Report is not { } report)
+{
+    <p class="workspace-empty" id="quality-empty">尚未計算。</p>
+}
+else
+{
+    <section class="card mb-3" id="quality-summary" data-low="@report.Low" data-high="@report.High">
+        <div class="card-body">
+            <h2 class="h5">產品結果範圍（計算 @Model.Run!.Id.ToString()[..8]）</h2>
+            <p>@report.Total.ToString("0.######") kgCO2e，範圍 @report.Low.ToString("0.######")～@report.High.ToString("0.######") kgCO2e</p>
+            <h3 class="h6">各資料類別的排放占比</h3>
+            <ul class="workspace-records">
+                @foreach (var share in report.ShareByCategory.OrderByDescending(item => item.Value))
+                {
+                    <li data-category="@share.Key">@CategoryName(share.Key)：@((share.Value * 100m).ToString("0.##"))%</li>
+                }
+            </ul>
+        </div>
+    </section>
+    <section class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">不確定度貢獻（範圍寬度由大到小）</h2>
+            <table class="table table-sm" id="uncertainty-contributors">
+                <thead><tr><th scope="col">活動</th><th scope="col">排放</th><th scope="col">下限～上限</th><th scope="col">評分</th><th scope="col">類別</th></tr></thead>
+                <tbody>
+                    @foreach (var line in report.ByContribution)
+                    {
+                        <tr>
+                            <td>@line.Name</td><td>@line.Emissions.ToString("0.######")</td>
+                            <td>@line.Low.ToString("0.######")～@line.High.ToString("0.######")</td>
+                            <td>@(line.Quality?.OverallScore.ToString("0.0") ?? "未評估")</td>
+                            <td>@CategoryName(line.Quality?.Category.ToString() ?? "")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}

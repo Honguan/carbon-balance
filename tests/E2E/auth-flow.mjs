@@ -763,6 +763,8 @@ try {
     await expectVisible(page.locator("#pools-heading"), "Allocation pool page did not render.");
     await page.goto(`${baseUrl}/TransportChains?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
     await expectVisible(page.locator("#no-chains, [data-chain]").first(), "Transport chain page did not render.");
+    await page.goto(`${baseUrl}/Quality?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
+    await expectVisible(page.locator("#quality-summary"), "Quality page did not show the run's range.");
 
     // Project overview: shows the locked snapshot state and resumes it when reopened without a project id.
     await page.goto(`${baseUrl}/Overview?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });

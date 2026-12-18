@@ -66,6 +66,9 @@ public sealed class ActivityDataService(
             input = input with { AllocationFactor = share.Share };
         }
 
+        if (input.QualityAssessment is { IsEmpty: true }) input = input with { QualityAssessment = null };
+        if (input.QualityAssessment is { } quality && quality.Validate() is { Count: > 0 } qualityErrors)
+            return OperationResult.Invalid("activity", qualityErrors);
         if (input.TransportLeg is { IsEmpty: true }) input = input with { TransportLeg = null };
         if (input.TransportLeg is { } leg)
         {
@@ -155,6 +158,7 @@ public sealed class ActivityDataService(
                 AllocationFactor = input.AllocationFactor.Value,
                 AllocationPoolId = input.AllocationPoolId,
                 TransportLegJson = input.TransportLeg is null ? null : JsonSerializer.Serialize(input.TransportLeg),
+                QualityAssessmentJson = input.QualityAssessment is null ? null : JsonSerializer.Serialize(input.QualityAssessment),
                 IsEstimated = input.IsEstimated,
                 EstimationReason = input.EstimationReason?.Trim() ?? string.Empty,
                 DataQuality = input.DataQuality!.Trim(),

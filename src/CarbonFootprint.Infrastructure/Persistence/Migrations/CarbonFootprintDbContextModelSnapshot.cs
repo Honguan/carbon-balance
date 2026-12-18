@@ -234,6 +234,10 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("period_start");
 
+                    b.Property<string>("QualityAssessmentJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("quality_assessment_json");
+
                     b.Property<string>("RawUnitCode")
                         .IsRequired()
                         .HasMaxLength(50)

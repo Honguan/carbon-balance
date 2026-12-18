@@ -140,6 +140,20 @@ public static class CanonicalManifest
                     writer.WriteString("customModeDescription", leg.CustomModeDescription);
                     writer.WriteEndObject();
                 }
+                if (activity.QualityAssessment is { } quality)
+                {
+                    writer.WriteStartObject("qualityAssessment");
+                    writer.WriteString("rulesVersion", quality.RulesVersion);
+                    writer.WriteNumber("reliability", quality.Reliability);
+                    writer.WriteNumber("completeness", quality.Completeness);
+                    writer.WriteNumber("temporal", quality.Temporal);
+                    writer.WriteNumber("geographical", quality.Geographical);
+                    writer.WriteNumber("technological", quality.Technological);
+                    writer.WriteString("category", quality.Category.ToString());
+                    if (quality.ActivityUncertainty is { } ua) writer.WriteNumber("activityUncertainty", ua); else writer.WriteNull("activityUncertainty");
+                    if (quality.FactorUncertainty is { } uf) writer.WriteNumber("factorUncertainty", uf); else writer.WriteNull("factorUncertainty");
+                    writer.WriteEndObject();
+                }
                 if (activity.AllocationPool is { } pool)
                 {
                     writer.WriteStartObject("allocationPool");

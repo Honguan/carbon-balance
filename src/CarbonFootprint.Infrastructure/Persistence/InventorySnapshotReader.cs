@@ -110,7 +110,8 @@ public sealed class InventorySnapshotReader : IInventorySnapshotReader
                     activity.CollectionMethod,
                     activity.SourceReference,
                     PoolTrace(activity.AllocationPoolId),
-                    activity.TransportLegJson is null ? null : JsonSerializer.Deserialize<TransportLeg>(activity.TransportLegJson));
+                    activity.TransportLegJson is null ? null : JsonSerializer.Deserialize<TransportLeg>(activity.TransportLegJson),
+                    activity.QualityAssessmentJson is null ? null : JsonSerializer.Deserialize<Domain.Modules.Quality.DataQualityAssessment>(activity.QualityAssessmentJson));
             }).ToArray(),
             project.DeclaredUnit,
             project.SystemBoundary,

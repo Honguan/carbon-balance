@@ -578,13 +578,13 @@ public sealed class WorkspaceModel : PageModel
         string activityEstimationReason,
         string dataQuality,
         CancellationToken cancellationToken,
-        Guid? activityId = null, Guid? allocationPoolId = null, CarbonFootprint.Domain.Modules.Transport.TransportLeg? transportLeg = null)
+        Guid? activityId = null, Guid? allocationPoolId = null, CarbonFootprint.Domain.Modules.Transport.TransportLeg? transportLeg = null, CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment? qualityAssessment = null)
         => await CompleteAsync(await _activities.SaveAsync(Operation(), new ActivityInput(
                 inventoryProjectVersionId, lifecycleStage, activityKind, activityName, activityNameOther, supplierOrScenario,
                 equipmentCategory, equipmentCategoryOther, dataSourceType, dataSourceTypeOther, dataProviderType, dataProviderOther,
                 collectionMethod, collectionMethodOther, sourceReference, rawValue, transportDistanceKm, transportWeightKg,
                 useLifetime, useFrequency, useConsumptionPerUse, rawUnitCode, canonicalUnitCode, factorVersionId, allocationFactor,
-                isEstimated, activityEstimationReason, dataQuality, allocationPoolId, transportLeg), activityId, cancellationToken),
+                isEstimated, activityEstimationReason, dataQuality, allocationPoolId, transportLeg, qualityAssessment), activityId, cancellationToken),
             cancellationToken, stage: Stage);
 
     public async Task<IActionResult> OnPostRemoveActivityAsync(Guid activityId, CancellationToken cancellationToken)

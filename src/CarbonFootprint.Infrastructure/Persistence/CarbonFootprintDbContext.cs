@@ -291,6 +291,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.Property(item => item.AllocationFactor).HasPrecision(18, 15);
             entity.HasOne<AllocationPoolRecord>().WithMany().HasForeignKey(item => item.AllocationPoolId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(item => item.TransportLegJson).HasColumnType("jsonb");
+            entity.Property(item => item.QualityAssessmentJson).HasColumnType("jsonb");
             entity.Property(item => item.EstimationReason).HasMaxLength(4000);
             entity.Property(item => item.DataQuality).HasMaxLength(100);
             entity.HasOne<InventoryProjectVersionRecord>().WithMany().HasForeignKey(item => item.InventoryProjectVersionId).OnDelete(DeleteBehavior.Restrict);
