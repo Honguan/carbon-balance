@@ -37,10 +37,14 @@ public static class DependencyInjection
         services.AddScoped<IInventorySnapshotReader, InventorySnapshotReader>();
         services.AddScoped<IPcrGovernance, PcrGovernanceService>();
         services.AddScoped<IFactorGovernance, FactorGovernanceService>();
+        services.AddScoped<CarbonFootprint.Application.Factors.IFactorCatalogueSettings, FactorCatalogueSettingsService>();
         services.AddScoped<IInventoryReadiness, InventoryReadinessService>();
         services.AddScoped<IInventoryWorkflow, InventoryWorkflowService>();
         services.AddScoped<IInventoryCalculation, InventoryCalculationService>();
         services.AddScoped<IActivityData, ActivityDataService>();
+        services.AddScoped<IAllocationPools, AllocationPoolService>();
+        services.AddScoped<CarbonFootprint.Application.Imports.IActivityImport, ActivityImportService>();
+        services.AddScoped<IEvidenceDocuments, EvidenceDocumentService>();
         services.AddScoped<IOrganizationAdministration, OrganizationAdministrationService>();
         services.AddScoped<IProductCatalogue, ProductCatalogueService>();
         services.AddScoped<IInventoryProjects, InventoryProjectService>();
@@ -55,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<ClamAvMalwareScanner>();
         services.AddSingleton<EvidenceUploadGate>();
         services.AddScoped<EvidenceStorageService>();
+        services.AddScoped<IEvidenceStore>(provider => provider.GetRequiredService<EvidenceStorageService>());
         services.Configure<MailOptions>(configuration.GetSection(MailOptions.SectionName));
         services.AddSingleton(provider => new SmtpEgressPolicy(
             provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<MailOptions>>().Value,

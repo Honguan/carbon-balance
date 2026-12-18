@@ -1,5 +1,7 @@
 using CarbonFootprint.Domain.Modules.Calculations;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Organizations;
+using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Persistence;
 using CarbonFootprint.Web.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -87,13 +89,11 @@ public sealed class ArchiveReportModel : PageModel
             .OrderBy(item => item.Code)
             .ToArrayAsync(cancellationToken);
         var references = CanonicalManifest.ReadEvidenceReferences(run.CanonicalInputManifest, run.InputSha256);
-        var activityIds = references.Keys.ToArray();
-        var evidence = await _dbContext.EvidenceFiles.AsNoTracking()
-            .Where(item => activityIds.Contains(item.ActivityDataId))
-            .ToArrayAsync(cancellationToken);
-        EvidenceHashes = evidence
-            .Where(item => string.Equals(references[item.ActivityDataId], item.Sha256, StringComparison.OrdinalIgnoreCase))
-            .GroupBy(item => item.ActivityDataId)
+        // The run's evidence is the set of documents linked when it was calculated, kept only when it still matches the snapshot hash.
+        EvidenceHashes = (await EvidenceIndex.ReadAsync(_dbContext, EvidenceTargetTypes.Activity, references.Keys.ToArray(), cancellationToken,
+                run.CreatedAt, references))
+            .Where(item => item.MatchesReference == true)
+            .GroupBy(item => item.TargetId)
             .ToDictionary(group => group.Key, group => string.Join(";", group.Select(item => item.Sha256)));
         var factorIds = Lines.Select(item => item.FactorVersionId).Distinct().ToArray();
         DatasetVersions = string.Join(", ", await _dbContext.EmissionFactorVersions.AsNoTracking()

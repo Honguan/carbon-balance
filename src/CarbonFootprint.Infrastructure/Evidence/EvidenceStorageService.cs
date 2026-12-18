@@ -13,9 +13,24 @@ public sealed record StoredEvidence(
     string ContentType,
     long SizeBytes,
     string Sha256,
-    MalwareScanStatus ScanStatus);
+    MalwareScanStatus ScanStatus,
+    string ScanEngine = "",
+    string ScanEngineVersion = "");
 
-public sealed class EvidenceStorageService
+/// <summary>Scanned, hashed evidence storage; the seam the evidence document operations depend on.</summary>
+public interface IEvidenceStore
+{
+    /// <summary>
+    /// Hashes and scans the upload, then stores it. When <paramref name="findExistingObjectKey"/> returns the key of
+    /// identical bytes already stored for the organization, the object is reused instead of written again.
+    /// </summary>
+    Task<StoredEvidence> StoreAsync(Guid organizationId, Stream content, string originalFileName, string contentType,
+        Func<string, Task<string?>>? findExistingObjectKey, CancellationToken cancellationToken);
+
+    Task<Stream> OpenReadAsync(string objectKey, CancellationToken cancellationToken);
+}
+
+public sealed class EvidenceStorageService : IEvidenceStore
 {
     private readonly ObjectStorageOptions _options;
     private readonly ClamAvMalwareScanner _malwareScanner;
@@ -28,11 +43,36 @@ public sealed class EvidenceStorageService
         _malwareScanner = malwareScanner;
     }
 
+    public Task<StoredEvidence> StoreAsync(
+        Guid organizationId, Stream content, string originalFileName, string contentType, CancellationToken cancellationToken) =>
+        StoreAsync(organizationId, content, originalFileName, contentType, null, cancellationToken);
+
+    public async Task<Stream> OpenReadAsync(string objectKey, CancellationToken cancellationToken)
+    {
+        // Presigned GET for the same reason as the readiness probe: the least-privilege identity cannot HEAD the bucket.
+        using var client = CreateMinioClient();
+        var url = await client.PresignedGetObjectAsync(
+            new PresignedGetObjectArgs().WithBucket(_options.Bucket).WithObject(objectKey).WithExpiry(60));
+        var http = new HttpClient();
+        try
+        {
+            var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            return new OwnedStream(await response.Content.ReadAsStreamAsync(cancellationToken), response, http);
+        }
+        catch
+        {
+            http.Dispose();
+            throw;
+        }
+    }
+
     public async Task<StoredEvidence> StoreAsync(
         Guid organizationId,
         Stream content,
         string originalFileName,
         string contentType,
+        Func<string, Task<string?>>? findExistingObjectKey,
         CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -50,17 +90,22 @@ public sealed class EvidenceStorageService
 
             var resolvedContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType;
             var evidenceId = Guid.NewGuid();
-            var objectKey = $"organizations/{organizationId:N}/evidence/{evidenceId:N}";
-            quarantined.Position = 0;
-            using var minioClient = CreateMinioClient();
-            await minioClient.PutObjectAsync(
-                new PutObjectArgs()
-                    .WithBucket(_options.Bucket)
-                    .WithObject(objectKey)
-                    .WithStreamData(quarantined)
-                    .WithObjectSize(size)
-                    .WithContentType(resolvedContentType),
-                token);
+            var scanEngineVersion = await _malwareScanner.VersionAsync(token);
+            var objectKey = findExistingObjectKey is null ? null : await findExistingObjectKey(sha256);
+            if (objectKey is null)
+            {
+                objectKey = $"organizations/{organizationId:N}/evidence/{evidenceId:N}";
+                quarantined.Position = 0;
+                using var minioClient = CreateMinioClient();
+                await minioClient.PutObjectAsync(
+                    new PutObjectArgs()
+                        .WithBucket(_options.Bucket)
+                        .WithObject(objectKey)
+                        .WithStreamData(quarantined)
+                        .WithObjectSize(size)
+                        .WithContentType(resolvedContentType),
+                    token);
+            }
 
             return new StoredEvidence(
                 evidenceId,
@@ -69,7 +114,9 @@ public sealed class EvidenceStorageService
                 resolvedContentType,
                 size,
                 sha256,
-                MalwareScanStatus.Clean);
+                MalwareScanStatus.Clean,
+                "ClamAV",
+                scanEngineVersion);
         }
         catch (EvidenceUploadException)
         {
@@ -155,5 +202,31 @@ public sealed class EvidenceStorageService
             .WithRegion(_options.Region)
             .WithSSL(endpoint.Scheme == Uri.UriSchemeHttps)
             .Build();
+    }
+
+    private sealed class OwnedStream(Stream inner, params IDisposable[] owners) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            inner.ReadAsync(buffer, cancellationToken);
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+                foreach (var owner in owners) owner.Dispose();
+            }
+            base.Dispose(disposing);
+        }
     }
 }

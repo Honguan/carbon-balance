@@ -153,6 +153,11 @@ const initializeSite = (root = document) => {
             const isUse = formulaKind === "use";
             setGroupState("[data-direct-input]", !isTransport && !isUse);
             setGroupState("[data-transport-input]", isTransport);
+            // Leg details are optional, so they are only shown and enabled, never required.
+            form.querySelectorAll("[data-transport-leg]").forEach((container) => {
+                container.hidden = !isTransport;
+                container.querySelectorAll("input, select").forEach((input) => { input.disabled = !isTransport; });
+            });
             setGroupState("[data-use-input]", isUse);
             setGroupState("[data-unit-input]", true);
             if (isTransport) {

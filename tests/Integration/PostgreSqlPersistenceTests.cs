@@ -59,6 +59,9 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         context.EmissionFactorVersions.Add(factor);
         var reviewerId = Guid.NewGuid();
         context.Users.Add(new ApplicationUser { Id = reviewerId, UserName = $"freshness-{reviewerId:N}" });
+        // Separation of duties: the reviewer may not be the person who submitted the inventory.
+        var submitterId = Guid.NewGuid();
+        context.Users.Add(new ApplicationUser { Id = submitterId, UserName = $"freshness-{submitterId:N}" });
         var provenance = CalculationBuildProvenance.Create("freshness-test", new string('c', 40));
         var store = new CalculationRunStore(context);
         var projects = new List<InventoryProjectVersionRecord>();
@@ -84,19 +87,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
                 projects.Add(project);
                 context.InventoryProjectVersions.Add(project);
                 var seededActivityId = Guid.NewGuid();
-                context.EvidenceFiles.Add(new EvidenceFileRecord
-                {
-                    Id = Guid.NewGuid(),
-                    OrganizationId = organizationId,
-                    ActivityDataId = seededActivityId,
-                    ObjectKey = $"test/{seededActivityId:N}",
-                    OriginalFileName = "evidence.pdf",
-                    ContentType = "application/pdf",
-                    SizeBytes = 1,
-                    Sha256 = new string('b', 64),
-                    ScanStatus = "Clean",
-                    CreatedAt = DateTimeOffset.UtcNow
-                });
+                InventoryServices.AddEvidence(context, organizationId, seededActivityId, new string('b', 64));
                 context.ActivityData.Add(new ActivityDataRecord
                 {
                     Id = seededActivityId,
@@ -138,7 +129,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         await SeedProjects(1);
         var selected = projects[0];
         async Task<(WorkspaceModel Page, IActionResult Result, int Queries, double Milliseconds)> Request(
-            Func<WorkspaceModel, Task<IActionResult>>? action = null, Guid? projectId = null, string section = "calculation")
+            Func<WorkspaceModel, Task<IActionResult>>? action = null, Guid? projectId = null, string section = "calculation", Guid? actorId = null)
         {
             var counter = new QueryCounter();
             await using var requestContext = new CarbonFootprintDbContext(
@@ -149,7 +140,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
                 .Services.BuildServiceProvider();
             var http = new DefaultHttpContext
             {
-                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, reviewerId.ToString())], "test"))
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, (actorId ?? reviewerId).ToString())], "test"))
             };
             var page = new WorkspaceModel(requestContext, new TestOrganizationScope(organizationId), null!,
                 services.GetRequiredService<UserManager<ApplicationUser>>(), null!, null!,
@@ -215,7 +206,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             await context.SaveChangesAsync();
             Assert.Empty((await Request()).Page.CurrentRunProjectIds);
             var rv1 = await CurrentRowVersion();
-            var submission = await Request(page => page.OnPostSubmitInventoryAsync(selected.Id, rv1, CancellationToken.None));
+            var submission = await Request(page => page.OnPostSubmitInventoryAsync(selected.Id, rv1, CancellationToken.None), actorId: submitterId);
             Assert.IsType<PageResult>(submission.Result);
             Assert.False(submission.Page.ModelState.IsValid);
             selected.WorkflowStatus = "Submitted";
@@ -246,7 +237,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         await context.SaveChangesAsync();
         var rv4 = await CurrentRowVersion();
         Assert.IsType<RedirectToPageResult>((await Request(page =>
-            page.OnPostSubmitInventoryAsync(selected.Id, rv4, CancellationToken.None))).Result);
+            page.OnPostSubmitInventoryAsync(selected.Id, rv4, CancellationToken.None), actorId: submitterId)).Result);
         var rv5 = await CurrentRowVersion();
         Assert.IsType<RedirectToPageResult>((await Request(page => page.OnPostReviewInventoryAsync(selected.Id,
             InventoryWorkflowStatus.Approved, "Reviewed", rv5, CancellationToken.None))).Result);
@@ -266,7 +257,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.Contains(workflowAudits, item => item.Action == "inventory.approved");
         foreach (var workflowAudit in workflowAudits)
         {
-            Assert.Equal(reviewerId, workflowAudit.ActorId); Assert.NotNull(workflowAudit.BeforeHash); Assert.NotNull(workflowAudit.AfterHash);
+            Assert.Equal(workflowAudit.Action == "inventory.submitted" ? submitterId : reviewerId, workflowAudit.ActorId); Assert.NotNull(workflowAudit.BeforeHash); Assert.NotNull(workflowAudit.AfterHash);
             Assert.NotEqual(workflowAudit.BeforeHash, workflowAudit.AfterHash);
             using var workflowMetadata = JsonDocument.Parse(workflowAudit.MetadataJson);
             Assert.Equal(AuditWriter.SchemaVersion, workflowMetadata.RootElement.GetProperty("schemaVersion").GetString());
@@ -298,7 +289,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.Empty(corrupted.Page.CurrentRunProjectIds);
         Assert.False(corrupted.Page.LatestManifestHashValid);
         var rv6 = await CurrentRowVersion();
-        Assert.IsType<PageResult>((await Request(page => page.OnPostSubmitInventoryAsync(selected.Id, rv6, CancellationToken.None))).Result);
+        Assert.IsType<PageResult>((await Request(page => page.OnPostSubmitInventoryAsync(selected.Id, rv6, CancellationToken.None), actorId: submitterId)).Result);
         selected.WorkflowStatus = "Submitted";
         await context.SaveChangesAsync();
         var rv7 = await CurrentRowVersion();
@@ -516,20 +507,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             Assert.Equal(transport.Value, frozenTransport.GetProperty("canonicalValue").GetDecimal());
             Assert.Equal(use.Value, frozenUse.GetProperty("canonicalValue").GetDecimal());
         }
-        var evidence = new EvidenceFileRecord
-        {
-            Id = Guid.NewGuid(),
-            OrganizationId = organizationId,
-            ActivityDataId = activity.Id,
-            ObjectKey = "test-evidence",
-            OriginalFileName = "=later-evidence.pdf",
-            ContentType = "application/pdf",
-            Sha256 = new string('b', 64),
-            ScanStatus = "Clean",
-            SizeBytes = 1,
-            CreatedAt = DateTimeOffset.UtcNow
-        };
-        context.EvidenceFiles.Add(evidence);
+        var evidence = InventoryServices.AddEvidence(context, organizationId, activity.Id, new string('b', 64), "=later-evidence.pdf");
         await context.SaveChangesAsync();
         var reports = new ReportsModel(context, new AllowAuthorization(), new TestOrganizationScope(organizationId))
         {
@@ -636,7 +614,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         var after = Assert.IsType<FileContentResult>(await reports.OnPostEvidenceIndexCsvAsync(run.Id, CancellationToken.None));
         Assert.Contains("later-evidence.pdf", Encoding.UTF8.GetString(after.FileContents), StringComparison.Ordinal);
         Assert.Equal(run.CanonicalInputManifest, (await context.CalculationRuns.SingleAsync(item => item.Id == run.Id)).CanonicalInputManifest);
-        Assert.True(await context.EvidenceFiles.AnyAsync(item => item.Id == evidence.Id));
+        Assert.True(await context.EvidenceDocumentVersions.AnyAsync(item => item.Id == evidence.Id));
         await reports.OnGetAsync(CancellationToken.None);
         Assert.Equal(6, reports.PcrRulesByRunId[run.Id].RoundingDecimalPlaces);
         var excel = Assert.IsType<FileContentResult>(await workspace.OnGetExportExcelAsync(project.Id, CancellationToken.None, run.Id));
@@ -952,363 +930,12 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             }
             Assert.Equal(1, report.ConflictRows);
             Assert.Equal(3, await context.LegacyStagingRows.CountAsync());
-            Assert.Empty(await context.EmissionFactorVersions.ToArrayAsync());
+            Assert.Empty(await context.EmissionFactorVersions.Where(item => item.OrganizationId != null).ToArrayAsync());
         }
         finally
         {
             File.Delete(sourcePath);
         }
-    }
-
-    [Fact]
-    public async Task MoenvFactorSynchronization_PublishesOfficialFactorsWithoutReview()
-    {
-        var organizationId = Guid.NewGuid();
-        await using (var context = CreateContext(organizationId))
-        {
-            context.Organizations.Add(new OrganizationRecord
-            {
-                Id = organizationId,
-                Name = "部署係數匯入測試組織",
-                CreatedAt = DateTimeOffset.UtcNow
-            });
-            context.EmissionFactorVersions.Add(new EmissionFactorVersionRecord
-            {
-                Id = Guid.NewGuid(),
-                OrganizationId = organizationId,
-                FactorId = Guid.NewGuid(),
-                VersionNumber = 1,
-                Name = "測試天然氣",
-                Value = 2.5m,
-                NumeratorUnitCode = "kgCO2e",
-                DenominatorUnitCode = "kg",
-                Geography = "TW",
-                ValidFrom = new DateOnly(2026, 1, 1),
-                ValidTo = null,
-                PublicationStatus = FactorPublicationStatus.Draft.ToString(),
-                SourceDatasetVersion = "CFP_P_02-2026",
-                LicenseCode = "政府資料開放授權條款第1版",
-                SourceType = "government-database",
-                SourceName = "環境部",
-                SourceReference = MoenvFactorClient.DatasetReference,
-                DatasetName = "環境部碳足跡排放係數",
-                OriginalDocumentName = "CFP_P_02-record-aaaaaaaaaaaa.json",
-                OriginalDocumentSha256 = new string('a', 64),
-                Applicability = "測試適用性",
-                ReviewStatus = FactorReviewStatus.Pending.ToString()
-            });
-            await context.SaveChangesAsync();
-        }
-
-        var source = new StubMoenvFactorSource(new MoenvFactorDownload(
-            [
-                new MoenvFactorRecord(
-                    "測試電力",
-                    0.5m,
-                    "kWh",
-                    "環境部",
-                    2026,
-                    new string('a', 64)),
-                new MoenvFactorRecord(
-                    "測試天然氣",
-                    2.5m,
-                    "kg",
-                    "環境部",
-                    2026,
-                    new string('a', 64))
-            ],
-            2));
-        var service = new MoenvFactorSynchronizationService(CreateOptions(), source);
-
-        var first = await service.SynchronizeOrganizationAsync(
-            organizationId,
-            actorId: null,
-            correlationId: "deployment-test",
-            CancellationToken.None);
-        var second = await service.SynchronizeOrganizationAsync(
-            organizationId,
-            actorId: null,
-            correlationId: "deployment-test",
-            CancellationToken.None);
-
-        Assert.Equal(1, first.CreatedCount);
-        Assert.Equal(0, first.UnchangedCount);
-        Assert.Equal(1, first.PublishedExistingCount);
-        Assert.Equal(2, first.SkippedCount);
-        Assert.Equal(0, second.CreatedCount);
-        Assert.Equal(2, second.UnchangedCount);
-        Assert.Equal(0, second.PublishedExistingCount);
-
-        await using var verification = CreateContext(organizationId);
-        var factors = await verification.EmissionFactorVersions
-            .Where(item => item.SourceReference == MoenvFactorClient.DatasetReference)
-            .OrderBy(item => item.Name)
-            .ToArrayAsync();
-        Assert.Equal(2, factors.Length);
-        Assert.All(factors, factor =>
-        {
-            Assert.Equal(FactorPublicationStatus.Published.ToString(), factor.PublicationStatus);
-            Assert.Equal(FactorReviewStatus.NotRequired.ToString(), factor.ReviewStatus);
-            Assert.Null(factor.ReviewedAt);
-            Assert.NotNull(factor.PublishedAt);
-        });
-        var factor = factors.Single(item => item.Name == "測試電力");
-        var audit = await verification.AuditEvents.SingleAsync(
-            item => item.Action == "factor.version.synced" && item.ResourceId == factor.Id);
-        Assert.Null(audit.ActorId);
-        Assert.Equal("deployment-test", audit.CorrelationId);
-        Assert.Null(audit.BeforeHash);
-        Assert.NotNull(audit.AfterHash);
-        using (var factorAuditMetadata = JsonDocument.Parse(audit.MetadataJson))
-            Assert.Equal(AuditWriter.SchemaVersion, factorAuditMetadata.RootElement.GetProperty("schemaVersion").GetString());
-        Assert.Single(await verification.AuditEvents
-            .Where(item => item.Action == "factor.version.auto-published")
-            .ToArrayAsync());
-        var synchronizationAudits = await verification.AuditEvents
-            .Where(item =>
-                item.Action == "factor.synchronization.completed"
-                && item.ResourceId == organizationId)
-            .OrderBy(item => item.Timestamp)
-            .ToArrayAsync();
-        Assert.Equal(2, synchronizationAudits.Length);
-        Assert.All(synchronizationAudits, item =>
-        {
-            Assert.Null(item.ActorId);
-            Assert.Equal("deployment-test", item.CorrelationId);
-            Assert.Contains(MoenvFactorClient.DatasetReference, item.MetadataJson, StringComparison.Ordinal);
-        });
-    }
-
-    [Fact]
-    public async Task MoenvFactorSynchronization_AuditsRetriesAndPreservesLastGoodCatalogue()
-    {
-        var organizationId = Guid.NewGuid();
-        await using var context = CreateContext(organizationId);
-        context.Organizations.Add(new OrganizationRecord { Id = organizationId, Name = "Sync outage test" });
-        await context.SaveChangesAsync();
-        var download = new MoenvFactorDownload(
-            [new MoenvFactorRecord("Known good", 2m, "kg", "Test source", 2026, new string('a', 64))], 0);
-        var baseline = new MoenvFactorSynchronizationService(CreateOptions(), new StubMoenvFactorSource(download));
-        await baseline.SynchronizeOrganizationAsync(organizationId, null, $"seed-{organizationId:N}", CancellationToken.None);
-        var original = await context.EmissionFactorVersions.AsNoTracking().SingleAsync();
-
-        var correlation = $"outage-{organizationId:N}";
-        var source = new SequenceMoenvFactorSource(attempt => attempt <= 3
-            ? throw new HttpRequestException("secret-api-key-must-not-be-audited", null, System.Net.HttpStatusCode.ServiceUnavailable)
-            : download);
-        var service = new MoenvFactorSynchronizationService(CreateOptions(), source);
-        await Assert.ThrowsAsync<HttpRequestException>(() => service.SynchronizeOrganizationAsync(
-            organizationId, null, correlation, CancellationToken.None));
-        Assert.Equal(3, source.Attempts);
-        var preserved = await context.EmissionFactorVersions.AsNoTracking().SingleAsync();
-        Assert.Equal(original.Id, preserved.Id);
-        Assert.Equal(original.Value, preserved.Value);
-        Assert.Equal("Published", preserved.PublicationStatus);
-        var attempts = await context.SystemAuditEvents.Where(item => item.CorrelationId == correlation)
-            .OrderBy(item => item.Timestamp).ToArrayAsync();
-        Assert.Equal(6, attempts.Length);
-        foreach (var attempt in attempts)
-        {
-            Assert.Null(attempt.BeforeHash); Assert.Null(attempt.AfterHash);
-            using var attemptMetadata = JsonDocument.Parse(attempt.MetadataJson);
-            Assert.Equal("attempt", attemptMetadata.RootElement.GetProperty("operation").GetString());
-            Assert.False(string.IsNullOrWhiteSpace(attemptMetadata.RootElement.GetProperty("noMutationReason").GetString()));
-        }
-        Assert.Single(attempts.Select(item => item.ResourceId).Distinct());
-        Assert.Equal(3, attempts.Count(item => item.Action == "factor.synchronization.failed"));
-        Assert.All(attempts, item => Assert.DoesNotContain("secret-api-key", item.MetadataJson, StringComparison.Ordinal));
-        var failures = attempts.Where(item => item.Action == "factor.synchronization.failed")
-            .Select(item => JsonDocument.Parse(item.MetadataJson).RootElement.GetProperty("RetryAfterSeconds").GetInt32()).ToArray();
-        Assert.Equal([1, 2, 0], failures);
-
-        // Operator retry does not rerun migrations or duplicate an already published version.
-        var retryCorrelation = $"retry-{organizationId:N}";
-        var retry = await service.SynchronizeOrganizationAsync(organizationId, null, retryCorrelation, CancellationToken.None);
-        Assert.Equal(0, retry.CreatedCount);
-        Assert.Equal(1, retry.UnchangedCount);
-        Assert.Equal(1, await context.EmissionFactorVersions.CountAsync());
-        var success = await context.SystemAuditEvents.SingleAsync(item => item.CorrelationId == retryCorrelation
-            && item.Action == "factor.synchronization.completed");
-        Assert.Equal(MoenvFactorClient.DatasetReference, success.Source);
-        using var metadata = JsonDocument.Parse(success.MetadataJson);
-        Assert.Equal(64, metadata.RootElement.GetProperty("InputSha256").GetString()!.Length);
-        Assert.Equal("CFP_P_02-2026", metadata.RootElement.GetProperty("SourceVersions")[0].GetString());
-
-        var transient = new SequenceMoenvFactorSource(attempt => attempt < 3 ? throw new HttpRequestException("temporary") : download);
-        var recovered = await new MoenvFactorSynchronizationService(CreateOptions(), transient)
-            .SynchronizeOrganizationAsync(organizationId, null, $"recovered-{organizationId:N}", CancellationToken.None);
-        Assert.Equal(3, transient.Attempts);
-        Assert.Equal(1, recovered.UnchangedCount);
-        var invalidCorrelation = $"invalid-{organizationId:N}";
-        var invalid = new SequenceMoenvFactorSource(_ => throw new InvalidOperationException("secret source payload")
-        {
-            Data = { ["MoenvErrorCode"] = "source-schema-invalid" }
-        });
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new MoenvFactorSynchronizationService(CreateOptions(), invalid)
-            .SynchronizeOrganizationAsync(organizationId, null, invalidCorrelation, CancellationToken.None));
-        Assert.Equal(1, invalid.Attempts);
-        var invalidAudit = await context.SystemAuditEvents.SingleAsync(item => item.CorrelationId == invalidCorrelation
-            && item.Action == "factor.synchronization.failed");
-        using var invalidMetadata = JsonDocument.Parse(invalidAudit.MetadataJson);
-        Assert.Equal("source-schema-invalid", invalidMetadata.RootElement.GetProperty("ErrorCode").GetString());
-        Assert.DoesNotContain("secret", invalidAudit.MetadataJson, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task MoenvFactorSynchronization_DoesNotAutoPublishManualOrWithdrawnVersions()
-    {
-        var organizationId = Guid.NewGuid();
-        var manualFactorId = Guid.NewGuid();
-        var withdrawnFactorId = Guid.NewGuid();
-        await using (var context = CreateContext(organizationId))
-        {
-            context.Organizations.Add(new OrganizationRecord
-            {
-                Id = organizationId,
-                Name = "同步來源辨識測試組織",
-                CreatedAt = DateTimeOffset.UtcNow
-            });
-            context.EmissionFactorVersions.AddRange(
-                CreateFactorVersion(
-                    organizationId,
-                    manualFactorId,
-                    "手動來源係數",
-                    1.5m,
-                    FactorPublicationStatus.Draft,
-                    FactorReviewStatus.Pending,
-                    MoenvFactorClient.DatasetReference,
-                    "manual-source.pdf",
-                    new string('c', 64)),
-                CreateFactorVersion(
-                    organizationId,
-                    withdrawnFactorId,
-                    "已撤回官方係數",
-                    3.5m,
-                    FactorPublicationStatus.Withdrawn,
-                    FactorReviewStatus.NotRequired,
-                    MoenvFactorClient.DatasetReference,
-                    "CFP_P_02-record-dddddddddddd.json",
-                    new string('d', 64)));
-            await context.SaveChangesAsync();
-        }
-
-        var service = new MoenvFactorSynchronizationService(
-            CreateOptions(),
-            new StubMoenvFactorSource(new MoenvFactorDownload(
-                [
-                    new MoenvFactorRecord(
-                        "手動來源係數",
-                        1.5m,
-                        "kg",
-                        "環境部",
-                        2026,
-                        new string('c', 64)),
-                    new MoenvFactorRecord(
-                        "已撤回官方係數",
-                        3.5m,
-                        "kg",
-                        "環境部",
-                        2026,
-                        new string('d', 64))
-                ],
-                0)));
-
-        var result = await service.SynchronizeOrganizationAsync(
-            organizationId,
-            actorId: null,
-            correlationId: "source-classification-test",
-            CancellationToken.None);
-
-        Assert.Equal(1, result.CreatedCount);
-        Assert.Equal(1, result.UnchangedCount);
-        Assert.Equal(0, result.PublishedExistingCount);
-        await using var verification = CreateContext(organizationId);
-        var manual = await verification.EmissionFactorVersions.SingleAsync(item => item.FactorId == manualFactorId);
-        Assert.Equal(FactorPublicationStatus.Draft.ToString(), manual.PublicationStatus);
-        Assert.Equal(FactorReviewStatus.Pending.ToString(), manual.ReviewStatus);
-        var synchronized = await verification.EmissionFactorVersions.SingleAsync(item =>
-            item.Name == "手動來源係數" && item.FactorId != manualFactorId);
-        Assert.Equal(FactorPublicationStatus.Published.ToString(), synchronized.PublicationStatus);
-        Assert.Equal(FactorReviewStatus.NotRequired.ToString(), synchronized.ReviewStatus);
-        var withdrawn = await verification.EmissionFactorVersions.SingleAsync(item => item.FactorId == withdrawnFactorId);
-        Assert.Equal(FactorPublicationStatus.Withdrawn.ToString(), withdrawn.PublicationStatus);
-    }
-
-    [Fact]
-    public async Task MoenvFactorSynchronization_UsesNextVersionAcrossManualAndSynchronizedSources()
-    {
-        var organizationId = Guid.NewGuid();
-        var factorId = Guid.NewGuid();
-        var synchronizedVersionId = Guid.NewGuid();
-        var manualVersionId = Guid.NewGuid();
-        await using (var context = CreateContext(organizationId))
-        {
-            context.Organizations.Add(new OrganizationRecord
-            {
-                Id = organizationId,
-                Name = "同步跨來源版號測試組織",
-                CreatedAt = DateTimeOffset.UtcNow
-            });
-            var synchronizedVersion = CreateFactorVersion(
-                organizationId,
-                factorId,
-                "跨來源版號係數",
-                1m,
-                FactorPublicationStatus.Withdrawn,
-                FactorReviewStatus.NotRequired,
-                MoenvFactorClient.DatasetReference,
-                "CFP_P_02-record-eeeeeeeeeeee.json",
-                new string('e', 64));
-            synchronizedVersion.Id = synchronizedVersionId;
-            synchronizedVersion.SourceDatasetVersion = "CFP_P_02-2025";
-            var manualVersion = CreateFactorVersion(
-                organizationId,
-                factorId,
-                "跨來源版號係數",
-                1.1m,
-                FactorPublicationStatus.Published,
-                FactorReviewStatus.Approved,
-                "manual-reference",
-                "manual-update.pdf",
-                string.Empty);
-            manualVersion.Id = manualVersionId;
-            manualVersion.VersionNumber = 2;
-            manualVersion.SupersedesVersionId = synchronizedVersionId;
-            context.EmissionFactorVersions.AddRange(synchronizedVersion, manualVersion);
-            await context.SaveChangesAsync();
-        }
-
-        var service = new MoenvFactorSynchronizationService(
-            CreateOptions(),
-            new StubMoenvFactorSource(new MoenvFactorDownload(
-                [
-                    new MoenvFactorRecord(
-                        "跨來源版號係數",
-                        1.2m,
-                        "kg",
-                        "環境部",
-                        2026,
-                        new string('f', 64))
-                ],
-                0)));
-
-        var result = await service.SynchronizeOrganizationAsync(
-            organizationId,
-            actorId: null,
-            correlationId: "cross-source-version-test",
-            CancellationToken.None);
-
-        Assert.Equal(1, result.CreatedCount);
-        await using var verification = CreateContext(organizationId);
-        var versions = await verification.EmissionFactorVersions
-            .Where(item => item.FactorId == factorId)
-            .OrderBy(item => item.VersionNumber)
-            .ToArrayAsync();
-        Assert.Equal([1, 2, 3], versions.Select(item => item.VersionNumber));
-        Assert.Equal(FactorPublicationStatus.Withdrawn.ToString(), versions[1].PublicationStatus);
-        Assert.Equal(FactorPublicationStatus.Published.ToString(), versions[2].PublicationStatus);
-        Assert.Equal(FactorReviewStatus.NotRequired.ToString(), versions[2].ReviewStatus);
-        Assert.Equal(manualVersionId, versions[2].SupersedesVersionId);
     }
 
     [Fact]
@@ -1690,7 +1317,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.Null(await verification.PcrStageRules.SingleOrDefaultAsync(item => item.PcrVersionId == pcrB.Id));
     }
 
-    private static CarbonFootprintDbContext CreateContext(Guid organizationId)
+    internal static CarbonFootprintDbContext CreateContext(Guid organizationId)
         => CreateContext(new TestOrganizationScope(organizationId));
 
     private static CarbonFootprintDbContext CreateContext(IOrganizationScope organizationScope)
@@ -1698,7 +1325,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         return new CarbonFootprintDbContext(CreateOptions(), organizationScope);
     }
 
-    private static DbContextOptions<CarbonFootprintDbContext> CreateOptions()
+    internal static DbContextOptions<CarbonFootprintDbContext> CreateOptions()
     {
         var connectionString = Environment.GetEnvironmentVariable("CARBON_TEST_DB_CONNECTION")
             ?? throw new InvalidOperationException("Integration test 需要 CARBON_TEST_DB_CONNECTION。");
@@ -1736,19 +1363,19 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         public Guid? OrganizationId { get; set; }
     }
 
-    private sealed class StubMoenvFactorSource(MoenvFactorDownload download) : IMoenvFactorSource
+    internal sealed class StubMoenvFactorSource(MoenvFactorDownload download) : IMoenvFactorSource
     {
         public Task<MoenvFactorDownload> DownloadAsync(CancellationToken cancellationToken)
             => Task.FromResult(download);
     }
 
-    private sealed class SequenceMoenvFactorSource(Func<int, MoenvFactorDownload> download) : IMoenvFactorSource
+    internal sealed class SequenceMoenvFactorSource(Func<int, MoenvFactorDownload> download) : IMoenvFactorSource
     {
         public int Attempts { get; private set; }
         public Task<MoenvFactorDownload> DownloadAsync(CancellationToken cancellationToken) => Task.FromResult(download(++Attempts));
     }
 
-    private static EmissionFactorVersionRecord CreateFactorVersion(
+    internal static EmissionFactorVersionRecord CreateFactorVersion(
         Guid organizationId,
         Guid factorId,
         string name,
@@ -1784,7 +1411,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             ReviewStatus = reviewStatus.ToString()
         };
 
-    private static PcrVersionRecord CreatePcrVersion(
+    internal static PcrVersionRecord CreatePcrVersion(
         Guid organizationId,
         PcrPublicationStatus publicationStatus) =>
         new()

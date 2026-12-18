@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Claims;
 using CarbonFootprint.Domain.Modules.Calculations;
+using CarbonFootprint.Application.Governance;
 using CarbonFootprint.Application.Operations;
 using CarbonFootprint.Application.Readiness;
 using CarbonFootprint.Domain.Modules.Inventories;
@@ -160,6 +161,214 @@ public sealed class InventoryWorkflowServiceTests
         Assert.Equal("concurrency.rejected", (await verify.AuditEvents.AsNoTracking().SingleAsync()).Action);
     }
 
+    [Fact]
+    public async Task SeparationOfDuties_TheSubmitterCannotReviewOrApprove_ButAnIndependentReviewerCan()
+    {
+        var (organizationId, projectId, reviewer) = await SeedAsync();
+        var submitter = await AddUserAsync(organizationId, OrganizationRole.Owner);
+        await using (var db = Db(organizationId))
+        {
+            Assert.True((await Service(db, organizationId, allowed: true, new StubReadiness())
+                .SubmitAsync(Context(submitter), projectId, Version(organizationId, projectId), [], default)).Succeeded);
+        }
+
+        await using (var db = Db(organizationId))
+        {
+            var service = Service(db, organizationId, allowed: true, new StubReadiness());
+            Assert.False(await service.IsIndependentAsync(submitter, projectId, default));
+            foreach (var attempt in new[]
+                     {
+                         await service.StartReviewAsync(Context(submitter), projectId, Version(organizationId, projectId), default),
+                         await service.ReviewAsync(Context(submitter), projectId, InventoryWorkflowStatus.Approved, null, Version(organizationId, projectId), default),
+                         await service.ReviewAsync(Context(submitter), projectId, InventoryWorkflowStatus.ChangesRequested, "x", Version(organizationId, projectId), default),
+                         await service.AddFindingAsync(Context(submitter), projectId, Finding(), default)
+                     })
+            {
+                Assert.Equal(OperationStatus.Invalid, attempt.Status);
+                Assert.Contains("職責分離", attempt.Message ?? string.Join("", attempt.Details ?? []), StringComparison.Ordinal);
+            }
+            Assert.True(await service.IsIndependentAsync(reviewer, projectId, default));
+            Assert.True((await service.StartReviewAsync(Context(reviewer), projectId, Version(organizationId, projectId), default)).Succeeded);
+        }
+        await using var verify = Db(organizationId);
+        Assert.Equal("InReview", (await verify.InventoryProjectVersions.AsNoTracking().SingleAsync()).WorkflowStatus);
+    }
+
+    [Fact]
+    public async Task OpenFindings_BlockApproval_AndAResubmissionStartsANewCycleKeepingTheFirstDecision()
+    {
+        var (organizationId, projectId, reviewer) = await SeedAsync();
+        var editor = await AddUserAsync(organizationId, OrganizationRole.Contributor);
+        Task<OperationResult> Run(Func<InventoryWorkflowService, Task<OperationResult>> action)
+        {
+            var db = Db(organizationId);
+            return action(Service(db, organizationId, allowed: true, new StubReadiness())).ContinueWith(task => { db.Dispose(); return task.Result; });
+        }
+
+        Assert.True((await Run(service => service.SubmitAsync(Context(editor), projectId, Version(organizationId, projectId), [], default))).Succeeded);
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.AddFindingAsync(Context(reviewer), projectId,
+            Finding() with { TargetType = "Activity", TargetId = Guid.NewGuid() }, default))).Status);
+        Assert.True((await Run(service => service.AddFindingAsync(Context(reviewer), projectId, Finding(), default))).Succeeded);
+        var blocked = await Run(service => service.ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.Approved, null, Version(organizationId, projectId), default));
+        Assert.Equal(OperationStatus.Invalid, blocked.Status);
+        Assert.Contains("1 項審查發現", string.Join("", blocked.Details ?? [blocked.Message]), StringComparison.Ordinal);
+        Assert.True((await Run(service => service.ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.ChangesRequested, "see finding",
+            Version(organizationId, projectId), default))).Succeeded);
+
+        var finding = await FindingAsync(organizationId);
+        Assert.True((await Run(service => service.RespondToFindingAsync(Context(editor), finding.Id, "boundary corrected", finding.RowVersion, default))).Succeeded);
+        Assert.True((await Run(service => service.SubmitAsync(Context(editor), projectId, Version(organizationId, projectId), [], default))).Succeeded);
+        await using (var db = Db(organizationId))
+        {
+            Assert.Equal("Resubmitted", (await db.InventoryProjectVersions.AsNoTracking().SingleAsync()).WorkflowStatus);
+        }
+        finding = await FindingAsync(organizationId);
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.CloseFindingAsync(Context(reviewer), finding.Id, accept: true, " ", finding.RowVersion, default))).Status);
+        Assert.True((await Run(service => service.CloseFindingAsync(Context(reviewer), finding.Id, accept: false, "verified fix", finding.RowVersion, default))).Succeeded);
+        Assert.True((await Run(service => service.ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.Approved, null, Version(organizationId, projectId), default))).Succeeded);
+
+        await using var verify = Db(organizationId);
+        var cycles = await verify.InventoryReviewCycles.AsNoTracking().OrderBy(item => item.CycleNumber).ToArrayAsync();
+        Assert.Equal(["ChangesRequested", "Approved"], cycles.Select(item => item.Outcome));
+        Assert.All(cycles, cycle => Assert.Equal(reviewer, cycle.DecidedBy));
+        Assert.Equal("Resolved", (await verify.InventoryReviewFindings.AsNoTracking().SingleAsync()).Status);
+        Assert.Equal(["finding.created", "finding.resolved", "finding.responded"],
+            await verify.AuditEvents.Where(item => item.Action.StartsWith("finding.")).Select(item => item.Action).OrderBy(item => item).ToArrayAsync());
+        // Decided cycles and findings are retained by the database itself.
+        var cycleId = cycles[0].Id;
+        var update = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            verify.Database.ExecuteSqlInterpolatedAsync($"UPDATE app.inventory_review_cycles SET outcome = 'Approved' WHERE id = {cycleId}"));
+        Assert.Equal("55000", update.SqlState);
+        var delete = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            verify.Database.ExecuteSqlRawAsync("DELETE FROM app.inventory_review_findings"));
+        Assert.Equal("55000", delete.SqlState);
+    }
+
+    [Fact]
+    public async Task Verification_NeedsTheAssignedIndependentVerifierAndASignedStatement_ThenPublicationSupersedesAndCanBeRevoked()
+    {
+        var (organizationId, projectId, reviewer) = await SeedAsync(status: "Approved");
+        var verifier = await AddUserAsync(organizationId, OrganizationRole.Verifier);
+        var otherVerifier = await AddUserAsync(organizationId, OrganizationRole.Verifier);
+        var manager = await AddUserAsync(organizationId, OrganizationRole.Owner);
+        Task<OperationResult> Run(Func<InventoryWorkflowService, Task<OperationResult>> action)
+        {
+            var db = Db(organizationId);
+            return action(Service(db, organizationId, allowed: true, new StubReadiness())).ContinueWith(task => { db.Dispose(); return task.Result; });
+        }
+        var request = new VerificationRequest("Verifier Ltd", "Lead verifier", "ENG-1", "Cradle-to-gate", verifier);
+
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.RequestVerificationAsync(Context(manager), projectId,
+            request with { VerifierUserId = reviewer }, Version(organizationId, projectId), default))).Status);
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.RequestVerificationAsync(Context(manager), projectId,
+            request with { Scope = " " }, Version(organizationId, projectId), default))).Status);
+        Assert.True((await Run(service => service.RequestVerificationAsync(Context(manager), projectId, request, Version(organizationId, projectId), default))).Succeeded);
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.StartVerificationAsync(Context(otherVerifier), projectId, Version(organizationId, projectId), default))).Status);
+        Assert.True((await Run(service => service.StartVerificationAsync(Context(verifier), projectId, Version(organizationId, projectId), default))).Succeeded);
+
+        var conclusion = new VerificationConclusion(InventoryWorkflowStatus.Verified, "10% sample", "rows 1-5 traced", "all items checked", "Reasonable assurance");
+        var unsigned = await Run(service => service.ConcludeVerificationAsync(Context(verifier), projectId, conclusion, Version(organizationId, projectId), default));
+        Assert.Contains("簽署查驗聲明", string.Join("", unsigned.Details ?? [unsigned.Message]), StringComparison.Ordinal);
+        var statementSha = new string('5', 64);
+        await using (var db = Db(organizationId))
+        {
+            var verificationId = (await db.InventoryVerifications.SingleAsync()).Id;
+            InventoryServices.AddEvidence(db, organizationId, verificationId, statementSha, "statement.pdf", "Verification", category: "VerificationStatement");
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.ConcludeVerificationAsync(Context(verifier), projectId,
+            conclusion with { SamplingRecords = "" }, Version(organizationId, projectId), default))).Status);
+        Assert.True((await Run(service => service.ConcludeVerificationAsync(Context(verifier), projectId, conclusion, Version(organizationId, projectId), default))).Succeeded);
+
+        // An earlier published footprint of the same product.
+        Guid earlierId;
+        await using (var db = Db(organizationId))
+        {
+            var current = await db.InventoryProjectVersions.AsNoTracking().SingleAsync();
+            earlierId = Guid.NewGuid();
+            db.InventoryProjectVersions.Add(new InventoryProjectVersionRecord
+            {
+                Id = earlierId,
+                OrganizationId = organizationId,
+                ProductVersionId = current.ProductVersionId,
+                VersionNumber = 0,
+                PeriodStart = new DateOnly(2025, 1, 1),
+                PeriodEnd = new DateOnly(2025, 12, 31),
+                FunctionalUnit = "1 kg product",
+                PcrVersion = "none",
+                WorkflowStatus = "Published"
+            });
+            await db.SaveChangesAsync();
+        }
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.PublishAsync(Context(manager), projectId, today, Version(organizationId, projectId), default))).Status);
+        Assert.True((await Run(service => service.PublishAsync(Context(manager), projectId, today.AddYears(1), Version(organizationId, projectId), default))).Succeeded);
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.ExpireAsync(Context(manager), projectId, Version(organizationId, projectId), default))).Status);
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.RevokeAsync(Context(manager), projectId, " ", Version(organizationId, projectId), default))).Status);
+        Assert.True((await Run(service => service.RevokeAsync(Context(manager), projectId, "factor error found", Version(organizationId, projectId), default))).Succeeded);
+
+        await using var verify = Db(organizationId);
+        var stored = await verify.InventoryProjectVersions.AsNoTracking().SingleAsync(item => item.Id == projectId);
+        Assert.Equal("Revoked", stored.WorkflowStatus);
+        Assert.Equal("factor error found", stored.RevocationReason);
+        Assert.Equal("Superseded", (await verify.InventoryProjectVersions.AsNoTracking().SingleAsync(item => item.Id == earlierId)).WorkflowStatus);
+        var verification = await verify.InventoryVerifications.AsNoTracking().SingleAsync();
+        Assert.Equal("Verified", verification.Conclusion);
+        Assert.Equal(statementSha, verification.StatementSha256);
+        Assert.NotNull((await verify.EvidenceDocumentVersions.AsNoTracking().SingleAsync()).RetentionLockedAt);
+        Assert.Equal(
+            ["inventory.publication.published", "inventory.publication.revoked", "inventory.publication.superseded",
+                "inventory.verification.requested", "inventory.verification.started", "inventory.verification.verified"],
+            await verify.AuditEvents.Where(item => item.Action.StartsWith("inventory.") && !item.Action.EndsWith(".related")).Select(item => item.Action).OrderBy(item => item).ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task RolesAndMfa_AreEnforcedPerTransition()
+    {
+        var (organizationId, projectId, reviewer) = await SeedAsync(status: "Submitted");
+        await using var db = Db(organizationId);
+        InventoryWorkflowService As(OrganizationRole role, bool mfa) => new(db, new RoleAuthorizer(role, mfa), new Scope(organizationId), new StubReadiness());
+
+        Assert.Equal(OperationStatus.Forbidden, (await As(OrganizationRole.Reviewer, mfa: false)
+            .ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.Approved, null, Version(organizationId, projectId), default)).Status);
+        Assert.Equal(OperationStatus.Forbidden, (await As(OrganizationRole.Verifier, mfa: true)
+            .ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.Approved, null, Version(organizationId, projectId), default)).Status);
+        Assert.Equal(OperationStatus.Forbidden, (await As(OrganizationRole.Contributor, mfa: true)
+            .AddFindingAsync(Context(reviewer), projectId, Finding(), default)).Status);
+        Assert.Equal(OperationStatus.Forbidden, (await As(OrganizationRole.Reviewer, mfa: true)
+            .PublishAsync(Context(reviewer), projectId, DateOnly.MaxValue, Version(organizationId, projectId), default)).Status);
+        Assert.Equal(OperationStatus.Invalid, (await As(OrganizationRole.Owner, mfa: true)
+            .PublishAsync(Context(reviewer), projectId, DateOnly.MaxValue, Version(organizationId, projectId), default)).Status);
+        Assert.True((await As(OrganizationRole.Reviewer, mfa: true)
+            .ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.Approved, null, Version(organizationId, projectId), default)).Succeeded);
+    }
+
+    private static ReviewFindingInput Finding() =>
+        new("Major", "Boundary", "InventoryProjectVersion", null, "Boundary excludes packaging", null, null);
+
+    private static async Task<InventoryReviewFindingRecord> FindingAsync(Guid organizationId)
+    {
+        await using var db = Db(organizationId);
+        return await db.InventoryReviewFindings.AsNoTracking().SingleAsync();
+    }
+
+    private static async Task<Guid> AddUserAsync(Guid organizationId, OrganizationRole role)
+    {
+        var id = Guid.NewGuid();
+        await using var db = Db(organizationId);
+        db.Users.Add(new CarbonFootprint.Infrastructure.Identity.ApplicationUser { Id = id, UserName = $"wf-{id:N}@example.test", Email = $"wf-{id:N}@example.test" });
+        db.OrganizationMemberships.Add(new OrganizationMembershipRecord
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            UserId = id,
+            Role = role.ToString(),
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+        return id;
+    }
+
     private static InventoryWorkflowService Service(CarbonFootprintDbContext db, Guid organizationId, bool allowed, IInventoryReadiness readiness) =>
         new(db, new Authorizer(allowed), new Scope(organizationId), readiness);
 
@@ -215,6 +424,11 @@ public sealed class InventoryWorkflowServiceTests
     private sealed class Authorizer(bool allowed) : IOperationAuthorizer
     {
         public Task<bool> IsAllowedAsync(OperationContext context, OrganizationPermission permission, bool requireMfa) => Task.FromResult(allowed);
+    }
+    private sealed class RoleAuthorizer(OrganizationRole role, bool mfa) : IOperationAuthorizer
+    {
+        public Task<bool> IsAllowedAsync(OperationContext context, OrganizationPermission permission, bool requireMfa) =>
+            Task.FromResult(OrganizationPermissions.IsAllowed(role, permission) && (mfa || !requireMfa));
     }
     private sealed class StubReadiness(ReadinessReport? report = null, string? runError = null) : IInventoryReadiness
     {

@@ -113,6 +113,79 @@ public sealed class InventoryProjectVersionRecord : IOrganizationOwned
     public DateTimeOffset? ReviewedAt { get; set; }
     public Guid? ReviewedBy { get; set; }
     public string? ReviewComment { get; set; }
+    public DateTimeOffset? PublishedAt { get; set; }
+    public DateOnly? ValidUntil { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public string? RevocationReason { get; set; }
+}
+
+/// <summary>One submission and its decision. Rows are never deleted; the decision fields are set once.</summary>
+public sealed class InventoryReviewCycleRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid InventoryProjectVersionId { get; set; }
+    public int CycleNumber { get; set; }
+    public Guid? SubmittedBy { get; set; }
+    public DateTimeOffset SubmittedAt { get; set; }
+    public required string ReadinessReportSha256 { get; set; }
+    public Guid? CalculationRunId { get; set; }
+    public string? InputSha256 { get; set; }
+    public string? Outcome { get; set; }
+    public Guid? DecidedBy { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+    public string? DecisionComment { get; set; }
+}
+
+/// <summary>A structured review or verification finding about the version or one of its records.</summary>
+public sealed class InventoryReviewFindingRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; set; }
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid InventoryProjectVersionId { get; set; }
+    public int CycleNumber { get; set; }
+    public required string Phase { get; set; }
+    public required string Severity { get; set; }
+    public required string Category { get; set; }
+    public required string TargetType { get; set; }
+    public Guid TargetId { get; set; }
+    public required string Description { get; set; }
+    public Guid? OwnerUserId { get; set; }
+    public DateOnly? DueDate { get; set; }
+    public required string Status { get; set; }
+    public string? Response { get; set; }
+    public Guid? RespondedBy { get; set; }
+    public DateTimeOffset? RespondedAt { get; set; }
+    public string? Resolution { get; set; }
+    public Guid? ResolvedBy { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>An external verification engagement for one inventory version.</summary>
+public sealed class InventoryVerificationRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; set; }
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid InventoryProjectVersionId { get; set; }
+    public required string VerificationOrganization { get; set; }
+    public required string VerifierQualification { get; set; }
+    public required string EngagementReference { get; set; }
+    public required string Scope { get; set; }
+    public Guid VerifierUserId { get; set; }
+    public Guid? RequestedBy { get; set; }
+    public DateTimeOffset RequestedAt { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public string SamplingPlan { get; set; } = string.Empty;
+    public string SamplingRecords { get; set; } = string.Empty;
+    public string ChecklistSummary { get; set; } = string.Empty;
+    public string? Conclusion { get; set; }
+    public string? ConclusionStatement { get; set; }
+    public string? StatementSha256 { get; set; }
+    public DateTimeOffset? ConcludedAt { get; set; }
 }
 
 public sealed class PcrVersionRecord : IOrganizationOwned
@@ -201,12 +274,18 @@ public sealed class UnitRecord
     public string CompositeExpression { get; set; } = string.Empty;
 }
 
-public sealed class EmissionFactorVersionRecord : IOrganizationOwned
+/// <summary>
+/// A factor version. <see cref="OrganizationId"/> null marks a global official version, stored once and shared read-only
+/// by every organization; otherwise it is the organization's own (custom or override) factor.
+/// </summary>
+public sealed class EmissionFactorVersionRecord
 {
     /// <summary>PostgreSQL xmin; optimistic concurrency token for mutable drafts and workflow state.</summary>
     public uint RowVersion { get; set; }
     public Guid Id { get; set; }
-    public Guid OrganizationId { get; set; }
+    public Guid? OrganizationId { get; set; }
+    /// <summary>Stable identity of the source record within <see cref="SourceReference"/>, used to match re-imports.</summary>
+    public string SourceRecordKey { get; set; } = string.Empty;
     public Guid FactorId { get; set; }
     public int VersionNumber { get; set; }
     public required string Name { get; set; }
@@ -232,6 +311,22 @@ public sealed class EmissionFactorVersionRecord : IOrganizationOwned
     public DateTimeOffset? PublishedAt { get; set; }
     public DateTimeOffset? WithdrawnAt { get; set; }
     public Guid? SupersedesVersionId { get; set; }
+}
+
+/// <summary>An organization's view of one global factor (by logical FactorId); the global master is never modified.</summary>
+public sealed class OrganizationFactorSettingRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; set; }
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid FactorId { get; set; }
+    public bool Hidden { get; set; }
+    public string Alias { get; set; } = string.Empty;
+    /// <summary>Comma-separated <c>ActivityDataKind</c> names the factor may be used for; empty allows all.</summary>
+    public string AllowedActivityKinds { get; set; } = string.Empty;
+    /// <summary>Logical id of the organization's own reviewed factor that replaces this global factor for new use.</summary>
+    public Guid? OverrideFactorId { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 }
 
 public sealed class ActivityDataRecord : IOrganizationOwned
@@ -260,24 +355,61 @@ public sealed class ActivityDataRecord : IOrganizationOwned
     public DateOnly PeriodEnd { get; set; }
     public Guid FactorVersionId { get; set; }
     public decimal AllocationFactor { get; set; }
+    public Guid? AllocationPoolId { get; set; }
+    public string? TransportLegJson { get; set; }
+    public string? QualityAssessmentJson { get; set; }
     public bool IsEstimated { get; set; }
     public string EstimationReason { get; set; } = string.Empty;
     public string DataQuality { get; set; } = string.Empty;
     public string? EvidenceSha256 { get; set; }
 }
 
-public sealed class EvidenceFileRecord : IOrganizationOwned
+/// <summary>A logical evidence document; its bytes live in immutable <see cref="EvidenceDocumentVersionRecord"/> rows.</summary>
+public sealed class EvidenceDocumentRecord : IOrganizationOwned
 {
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
-    public Guid ActivityDataId { get; set; }
+    public required string Title { get; set; }
+    public required string Category { get; set; }
+    public DateOnly? CoverageStart { get; set; }
+    public DateOnly? CoverageEnd { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Immutable uploaded bytes. Only <see cref="RetentionLockedAt"/> may be set once, enforced by a database trigger.</summary>
+public sealed class EvidenceDocumentVersionRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid DocumentId { get; set; }
+    public int VersionNumber { get; set; }
     public required string ObjectKey { get; set; }
     public required string OriginalFileName { get; set; }
     public required string ContentType { get; set; }
     public long SizeBytes { get; set; }
     public required string Sha256 { get; set; }
     public required string ScanStatus { get; set; }
+    public string ScanEngine { get; set; } = string.Empty;
+    public string ScanEngineVersion { get; set; } = string.Empty;
+    public string StorageStatus { get; set; } = "Stored";
+    public Guid? UploadedBy { get; set; }
+    public DateTimeOffset UploadedAt { get; set; }
+    public DateTimeOffset? RetentionLockedAt { get; set; }
+}
+
+/// <summary>Links one document version to a record. Links are never deleted; removal sets <see cref="RemovedAt"/>.</summary>
+public sealed class EvidenceLinkRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid DocumentVersionId { get; set; }
+    public required string TargetType { get; set; }
+    public Guid TargetId { get; set; }
+    public Guid? CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public Guid? RemovedBy { get; set; }
+    public DateTimeOffset? RemovedAt { get; set; }
 }
 
 public sealed class CalculationRunRecord : IOrganizationOwned
@@ -373,6 +505,62 @@ public sealed class SystemAuditEventRecord
     public required string MetadataJson { get; set; }
     public string? BeforeHash { get; set; }
     public string? AfterHash { get; set; }
+}
+
+/// <summary>A shared resource partitioned across products. Approved versions are immutable; a change is a new version.</summary>
+public sealed class AllocationPoolRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; set; }
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid PoolKey { get; set; }
+    public int VersionNumber { get; set; }
+    public Guid? FacilityId { get; set; }
+    public required string Name { get; set; }
+    public string ProcessDescription { get; set; } = string.Empty;
+    public DateOnly PeriodStart { get; set; }
+    public DateOnly PeriodEnd { get; set; }
+    public required string Method { get; set; }
+    public required string BasisUnitCode { get; set; }
+    public string? Currency { get; set; }
+    public string? ValuationPeriod { get; set; }
+    public string? EvidenceReference { get; set; }
+    public string? CalculationBasis { get; set; }
+    public decimal TotalBasis { get; set; }
+    public required string Status { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public Guid? ApprovedBy { get; set; }
+    public DateTimeOffset? ApprovedAt { get; set; }
+}
+
+public sealed class AllocationPoolShareRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid AllocationPoolId { get; set; }
+    public Guid ProductVersionId { get; set; }
+    public decimal BasisValue { get; set; }
+    public decimal Share { get; set; }
+}
+
+/// <summary>One activity import attempt (dry run or commit) with its source-file hash and row outcome.</summary>
+public sealed class ActivityImportBatchRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid InventoryProjectVersionId { get; set; }
+    public required string TemplateVersion { get; set; }
+    public required string SourceFileName { get; set; }
+    public required string SourceFileSha256 { get; set; }
+    public required string Mode { get; set; }
+    public required string Status { get; set; }
+    public int DataRows { get; set; }
+    public int AcceptedRows { get; set; }
+    public int ErrorCount { get; set; }
+    public string ErrorsJson { get; set; } = "[]";
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 }
 
 public sealed class LegacyImportBatchRecord : IOrganizationOwned

@@ -1,0 +1,123 @@
+@page
+@using CarbonFootprint.Domain.Modules.Allocation
+@model CarbonFootprint.Web.Pages.AllocationModel
+@{
+    ViewData["Title"] = "共用資源分配池";
+    string MethodName(string method) => method switch
+    {
+        "Mass" => "質量", "Energy" => "能量含量", "Economic" => "經濟價值", "ProductionTime" => "生產時間",
+        "EquipmentRuntime" => "設備運轉時間", "FloorArea" => "樓地板面積", "DirectMeasurement" => "直接量測", "Custom" => "自訂（須說明依據）",
+        _ => method
+    };
+    string StatusName(string status) => status switch { "Draft" => "待核准", "Approved" => "已核准", "Superseded" => "已被新版取代", _ => status };
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">生命週期盤查 / 分配</p>
+    <h1>共用資源分配池</h1>
+    <p>多項產品共用的電力、蒸汽、設備或廢棄物，以分配池依基準值拆分：比例 = 該產品基準值 ÷ 全部基準值。分配池由一位成員建立、另一位成員核准；核准後不可修改，變更須建立新版本，引用舊版的活動在提交前會被要求更正。</p>
+</header>
+@if (Model.StatusMessage is not null) { <p class="alert alert-success" role="status">@Model.StatusMessage</p> }
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+
+<section class="card mb-3" aria-labelledby="pools-heading">
+    <div class="card-body">
+        <h2 class="h5" id="pools-heading">分配池</h2>
+        @if (Model.Pools.Count == 0) { <p class="workspace-empty">尚無分配池。</p> }
+        @foreach (var view in Model.Pools)
+        {
+            var pool = view.Pool;
+            <article class="mb-3" id="pool-@pool.Id" data-pool-status="@pool.Status">
+                <h3 class="h6">@pool.Name 第 @pool.VersionNumber 版｜@StatusName(pool.Status)</h3>
+                <p class="workspace-help">
+                    @MethodName(pool.Method)，基準單位 @pool.BasisUnitCode，期間 @pool.PeriodStart.ToString("yyyy-MM-dd")～@pool.PeriodEnd.ToString("yyyy-MM-dd")
+                    @if (pool.Currency is not null) { <span>｜@pool.Currency，價格期間 @pool.ValuationPeriod</span> }
+                    @if (pool.EvidenceReference is not null) { <span>｜佐證 @pool.EvidenceReference</span> }
+                    @if (pool.CalculationBasis is not null) { <span>｜依據：@pool.CalculationBasis</span> }
+                    @if (!string.IsNullOrWhiteSpace(pool.ProcessDescription)) { <span>｜製程：@pool.ProcessDescription</span> }
+                </p>
+                <table class="table table-sm">
+                    <thead><tr><th scope="col">產品</th><th scope="col">基準值</th><th scope="col">比例</th></tr></thead>
+                    <tbody>
+                        @foreach (var share in view.Shares)
+                        {
+                            <tr><td>@share.Product</td><td>@share.Basis</td><td>@share.Share.ToString("0.###############")</td></tr>
+                        }
+                        <tr><th scope="row">合計</th><td>@pool.TotalBasis</td><td>@view.Shares.Sum(item => item.Share).ToString("0.###############")</td></tr>
+                    </tbody>
+                </table>
+                @if (pool.Status == "Draft" && Model.CanApprove)
+                {
+                    <form method="post" asp-page-handler="Approve">
+                        <input type="hidden" name="poolId" value="@pool.Id" />
+                        <input type="hidden" name="rowVersion" value="@pool.RowVersion" />
+                        <button class="btn btn-sm btn-primary" type="submit">核准（需 MFA；建立者不可核准）</button>
+                    </form>
+                }
+            </article>
+        }
+    </div>
+</section>
+
+@if (Model.CanEdit)
+{
+    <section class="card mb-3" aria-labelledby="create-heading">
+        <div class="card-body">
+            <h2 class="h5" id="create-heading">建立分配池或新版本</h2>
+            <form method="post" asp-page-handler="Create" id="allocation-form">
+                <div class="row g-2">
+                    <div class="col-md-4"><label class="form-label" for="pool-name">名稱</label><input class="form-control" id="pool-name" name="name" required maxlength="200" /></div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="pool-supersedes">取代既有分配池（選填）</label>
+                        <select class="form-select" id="pool-supersedes" name="supersedesPoolId">
+                            <option value="">新分配池</option>
+                            @foreach (var view in Model.Pools.Where(item => item.Pool.Status == "Approved"))
+                            {
+                                <option value="@view.Pool.Id">@view.Pool.Name 第 @view.Pool.VersionNumber 版</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="pool-facility">廠區（選填）</label>
+                        <select class="form-select" id="pool-facility" name="facilityId">
+                            <option value="">不指定</option>
+                            @foreach (var facility in Model.Facilities) { <option value="@facility.Id">@facility.Code @facility.Name</option> }
+                        </select>
+                    </div>
+                    <div class="col-md-12"><label class="form-label" for="pool-process">製程或共用資源說明</label><input class="form-control" id="pool-process" name="processDescription" maxlength="1000" /></div>
+                    <div class="col-md-3"><label class="form-label" for="pool-start">期間起</label><input class="form-control" id="pool-start" name="periodStart" type="date" required /></div>
+                    <div class="col-md-3"><label class="form-label" for="pool-end">期間迄</label><input class="form-control" id="pool-end" name="periodEnd" type="date" required /></div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="pool-method">分配方法</label>
+                        <select class="form-select" id="pool-method" name="method">
+                            @foreach (var method in Enum.GetValues<AllocationMethod>()) { <option value="@method">@MethodName(method.ToString())</option> }
+                        </select>
+                    </div>
+                    <div class="col-md-3"><label class="form-label" for="pool-unit">基準單位</label><input class="form-control" id="pool-unit" name="basisUnitCode" required maxlength="40" placeholder="kg、MJ、TWD、h、m2" /></div>
+                    <div class="col-md-3"><label class="form-label" for="pool-currency">幣別（經濟分配）</label><input class="form-control" id="pool-currency" name="currency" maxlength="3" /></div>
+                    <div class="col-md-3"><label class="form-label" for="pool-valuation">價格期間（經濟分配）</label><input class="form-control" id="pool-valuation" name="valuationPeriod" maxlength="100" /></div>
+                    <div class="col-md-6"><label class="form-label" for="pool-evidence">來源佐證參照</label><input class="form-control" id="pool-evidence" name="evidenceReference" maxlength="500" /></div>
+                    <div class="col-md-12"><label class="form-label" for="pool-basis">計算依據（直接量測／自訂必填）</label><textarea class="form-control" id="pool-basis" name="calculationBasis" maxlength="2000"></textarea></div>
+                </div>
+                <table class="table table-sm mt-3">
+                    <thead><tr><th scope="col">產品</th><th scope="col">基準值</th></tr></thead>
+                    <tbody>
+                        @for (var row = 0; row < AllocationModel.ProductRows; row++)
+                        {
+                            <tr>
+                                <td>
+                                    <select class="form-select" name="productVersionId" aria-label="產品 @(row + 1)">
+                                        <option value="">（不使用）</option>
+                                        @foreach (var product in Model.Products) { <option value="@product.Id">@product.Name</option> }
+                                    </select>
+                                </td>
+                                <td><input class="form-control" name="basisValue" type="number" min="0" step="any" aria-label="基準值 @(row + 1)" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <button class="btn btn-primary" type="submit">建立草稿</button>
+            </form>
+        </div>
+    </section>
+}

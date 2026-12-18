@@ -29,7 +29,7 @@ public sealed class GovernanceAuthoringTests
         Assert.True((await service.CreateAsync(Context(), input, default)).Succeeded);
 
         await using var verify = Db(organizationId);
-        var factor = await verify.EmissionFactorVersions.AsNoTracking().SingleAsync();
+        var factor = await verify.EmissionFactorVersions.AsNoTracking().SingleAsync(item => item.OrganizationId == organizationId);
         Assert.Equal(("utility report", "Draft", "Pending", 1), (factor.SourceType, factor.PublicationStatus, factor.ReviewStatus, factor.VersionNumber));
         Assert.Equal("factor.version.created", (await verify.AuditEvents.AsNoTracking().SingleAsync()).Action);
     }

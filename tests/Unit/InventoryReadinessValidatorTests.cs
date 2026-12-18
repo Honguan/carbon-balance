@@ -1,4 +1,5 @@
 using CarbonFootprint.Application.Readiness;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Standards;
@@ -67,6 +68,53 @@ public sealed class InventoryReadinessValidatorTests
 
         Assert.Contains(report.Findings, item => item.Code == code && item.Severity == ReadinessSeverity.BlockingError);
         Assert.False(report.CanSubmit);
+    }
+
+    [Fact]
+    public void SeveralDocuments_MustAllBeCleanAndMatchTheRecordedSetDigest()
+    {
+        var second = new string('c', 64);
+        var digest = EvidenceSetDigest.Compute([EvidenceHash, second])!;
+        InventoryProjectSnapshot Recorded(string hash) => Snapshot(Activity() with { EvidenceSha256 = hash });
+        ReadinessReport Validate(string recorded, params ReadinessEvidence[] evidence) =>
+            InventoryReadinessValidator.Validate(Input(Recorded(recorded), evidence: evidence));
+
+        Assert.DoesNotContain(Validate(digest, new(ActivityId, second, "Clean"), new(ActivityId, EvidenceHash, "Clean")).Findings,
+            item => item.Code.StartsWith("RDY-EVIDENCE", StringComparison.Ordinal));
+        // A document added after the hash was recorded, or one that failed its scan, breaks the chain.
+        Assert.Contains(Validate(EvidenceHash, new(ActivityId, EvidenceHash, "Clean"), new(ActivityId, second, "Clean")).Findings,
+            item => item.Code == "RDY-EVIDENCE-INTEGRITY");
+        Assert.Contains(Validate(digest, new(ActivityId, EvidenceHash, "Clean"), new(ActivityId, second, "Rejected")).Findings,
+            item => item.Code == "RDY-EVIDENCE-INTEGRITY");
+    }
+
+    [Fact]
+    public void EvidenceOutsideTheInventoryPeriod_IsAWarningThatDoesNotBlock()
+    {
+        var report = InventoryReadinessValidator.Validate(Input(Snapshot(), evidence:
+            [new(ActivityId, EvidenceHash, "Clean", new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31))]));
+
+        var finding = Assert.Single(report.Findings, item => item.Code == "RDY-EVIDENCE-COVERAGE");
+        Assert.Equal(ReadinessSeverity.Warning, finding.Severity);
+        Assert.True(report.CanSubmit);
+        Assert.DoesNotContain(InventoryReadinessValidator.Validate(Input(Snapshot(), evidence:
+                [new(ActivityId, EvidenceHash, "Clean", new DateOnly(2026, 6, 1), null)])).Findings,
+            item => item.Code == "RDY-EVIDENCE-COVERAGE");
+    }
+
+    [Fact]
+    public void EvidenceSetDigest_IsOrderIndependent_AndKeepsASingleDocumentHashUnchanged()
+    {
+        var a = new string('a', 64);
+        var b = new string('B', 64);
+        Assert.Null(EvidenceSetDigest.Compute([]));
+        Assert.Equal(a, EvidenceSetDigest.Compute([a]));
+        Assert.Equal(a, EvidenceSetDigest.Compute([a, a.ToUpperInvariant()]));
+        Assert.Equal(EvidenceSetDigest.Compute([a, b]), EvidenceSetDigest.Compute([b.ToLowerInvariant(), a]));
+        // Golden value: SHA-256 of "aaaa…(64)\nbbbb…(64)" as lowercase UTF-8.
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(a + "\n" + b.ToLowerInvariant()))), EvidenceSetDigest.Compute([a, b]));
+        Assert.NotEqual(a, EvidenceSetDigest.Compute([a, b]));
     }
 
     [Fact]

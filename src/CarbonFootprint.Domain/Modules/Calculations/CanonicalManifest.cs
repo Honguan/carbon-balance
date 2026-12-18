@@ -121,6 +121,51 @@ public static class CanonicalManifest
                 writer.WriteString("factorNumeratorUnit", activity.FactorVersion.NumeratorUnitCode);
                 writer.WriteString("factorDenominatorUnit", activity.FactorVersion.DenominatorUnitCode);
                 writer.WriteNumber("allocationFactor", activity.AllocationFactor);
+                // Written only when present so manifests of activities without a pool keep their original bytes and hash.
+                if (activity.TransportLeg is { } leg)
+                {
+                    writer.WriteStartObject("transportLeg");
+                    writer.WriteString("chainName", leg.ChainName);
+                    writer.WriteNumber("sequence", leg.Sequence);
+                    writer.WriteString("origin", leg.Origin);
+                    writer.WriteString("destination", leg.Destination);
+                    writer.WriteString("mode", leg.Mode.ToString());
+                    writer.WriteString("vehicleClass", leg.VehicleClass);
+                    writer.WriteString("fuelType", leg.FuelType);
+                    writer.WriteString("distanceSource", leg.DistanceSource);
+                    if (leg.LoadFactor is { } loadFactor) writer.WriteNumber("loadFactor", loadFactor); else writer.WriteNull("loadFactor");
+                    if (leg.EmptyReturnRatio is { } emptyReturn) writer.WriteNumber("emptyReturnRatio", emptyReturn); else writer.WriteNull("emptyReturnRatio");
+                    writer.WriteBoolean("refrigerated", leg.Refrigerated);
+                    writer.WriteString("transshipment", leg.Transshipment);
+                    writer.WriteString("customModeDescription", leg.CustomModeDescription);
+                    writer.WriteEndObject();
+                }
+                if (activity.QualityAssessment is { } quality)
+                {
+                    writer.WriteStartObject("qualityAssessment");
+                    writer.WriteString("rulesVersion", quality.RulesVersion);
+                    writer.WriteNumber("reliability", quality.Reliability);
+                    writer.WriteNumber("completeness", quality.Completeness);
+                    writer.WriteNumber("temporal", quality.Temporal);
+                    writer.WriteNumber("geographical", quality.Geographical);
+                    writer.WriteNumber("technological", quality.Technological);
+                    writer.WriteString("category", quality.Category.ToString());
+                    if (quality.ActivityUncertainty is { } ua) writer.WriteNumber("activityUncertainty", ua); else writer.WriteNull("activityUncertainty");
+                    if (quality.FactorUncertainty is { } uf) writer.WriteNumber("factorUncertainty", uf); else writer.WriteNull("factorUncertainty");
+                    writer.WriteEndObject();
+                }
+                if (activity.AllocationPool is { } pool)
+                {
+                    writer.WriteStartObject("allocationPool");
+                    writer.WriteString("poolId", pool.PoolId);
+                    writer.WriteNumber("poolVersion", pool.PoolVersion);
+                    writer.WriteString("method", pool.Method);
+                    writer.WriteString("basisUnitCode", pool.BasisUnitCode);
+                    writer.WriteNumber("basisValue", pool.BasisValue);
+                    writer.WriteNumber("totalBasis", pool.TotalBasis);
+                    writer.WriteNumber("share", pool.Share);
+                    writer.WriteEndObject();
+                }
                 writer.WriteBoolean("isEstimated", activity.IsEstimated);
                 writer.WriteString("estimationReason", activity.EstimationReason);
                 writer.WriteString("dataQuality", activity.DataQuality);

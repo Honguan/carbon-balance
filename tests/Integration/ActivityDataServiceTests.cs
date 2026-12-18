@@ -88,7 +88,7 @@ public sealed class ActivityDataServiceTests
         Assert.Equal("activity.retired", (await verify.AuditEvents.AsNoTracking().SingleAsync()).Action);
     }
 
-    private sealed record Fixture(Guid OrganizationId, Guid ProjectId, Guid FactorId, Guid ActivityId);
+    internal sealed record Fixture(Guid OrganizationId, Guid ProjectId, Guid FactorId, Guid ActivityId);
 
     private static ActivityInput Input(Fixture fixture, decimal value) => new(
         fixture.ProjectId, LifecycleStage.RawMaterial, ActivityDataKind.Material, "Steel", null, "supplier", null, null,
@@ -121,12 +121,13 @@ public sealed class ActivityDataServiceTests
     }
 
     private static ActivityDataService Service(CarbonFootprintDbContext db, Guid organizationId, bool allowed) =>
-        new(db, new Authorizer(allowed), new Scope(organizationId), null!);
+        new(db, new Authorizer(allowed), new Scope(organizationId),
+            new EvidenceDocumentService(db, new Authorizer(allowed), new Scope(organizationId), null!));
 
-    private static OperationContext Context() =>
+    internal static OperationContext Context() =>
         new(new ClaimsPrincipal(new ClaimsIdentity()), Guid.NewGuid(), "act-" + Guid.NewGuid().ToString("N"), null);
 
-    private static async Task<Fixture> SeedAsync(string status, bool withActivity = false)
+    internal static async Task<Fixture> SeedAsync(string status, bool withActivity = false)
     {
         var organizationId = Guid.NewGuid();
         var productId = Guid.NewGuid();
@@ -230,9 +231,9 @@ public sealed class ActivityDataServiceTests
     private static DbContextOptions<CarbonFootprintDbContext> Options() => new DbContextOptionsBuilder<CarbonFootprintDbContext>()
         .UseNpgsql(Environment.GetEnvironmentVariable("CARBON_TEST_DB_CONNECTION") ?? throw new InvalidOperationException("Isolated database required"))
         .UseSnakeCaseNamingConvention().Options;
-    private static CarbonFootprintDbContext Db(Guid organizationId) => new(Options(), new Scope(organizationId));
-    private sealed record Scope(Guid Id) : IOrganizationScope { public Guid? OrganizationId => Id; }
-    private sealed class Authorizer(bool allowed) : IOperationAuthorizer
+    internal static CarbonFootprintDbContext Db(Guid organizationId) => new(Options(), new Scope(organizationId));
+    internal sealed record Scope(Guid Id) : IOrganizationScope { public Guid? OrganizationId => Id; }
+    internal sealed class Authorizer(bool allowed) : IOperationAuthorizer
     {
         public Task<bool> IsAllowedAsync(OperationContext context, OrganizationPermission permission, bool requireMfa) => Task.FromResult(allowed);
     }

@@ -1,0 +1,77 @@
+@page
+@using CarbonFootprint.Domain.Modules.Inventories
+@model CarbonFootprint.Web.Pages.FactorCatalogueModel
+@{
+    ViewData["Title"] = "全域係數目錄";
+    var kinds = Enum.GetValues<ActivityDataKind>();
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">係數 / 全域目錄</p>
+    <h1>全域係數目錄</h1>
+    <p>官方係數（環境部 CFP_P_02）只存一份，由來源同步更新；各組織只能設定隱藏、別名、限制活動類型或以本組織已審查發布的係數覆寫，不會改動官方主檔。設定只影響新選用；既有活動與歷史計算保留原係數版本與數值。</p>
+</header>
+@if (Model.StatusMessage is not null) { <p class="alert alert-success" role="status">@Model.StatusMessage</p> }
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+
+<section class="card mb-3" aria-labelledby="impact-heading">
+    <div class="card-body">
+        <h2 class="h5" id="impact-heading">受係數更新或撤回影響的進行中盤查</h2>
+        @if (Model.Impacts.Count == 0) { <p class="workspace-empty" id="no-factor-impacts">目前沒有受影響的盤查。</p> }
+        else
+        {
+            <table class="table table-sm" id="factor-impacts">
+                <thead><tr><th scope="col">產品／版本</th><th scope="col">狀態</th><th scope="col">係數</th><th scope="col">說明</th></tr></thead>
+                <tbody>
+                    @foreach (var impact in Model.Impacts)
+                    {
+                        <tr><td><a asp-page="/Overview" asp-route-projectVersionId="@impact.ProjectVersionId">@impact.ProductName 第 @impact.InventoryVersion 版</a></td>
+                            <td>@impact.WorkflowStatus</td><td>@impact.Subject</td><td>@impact.Detail</td></tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</section>
+
+<section class="card mb-3" aria-labelledby="catalogue-heading">
+    <div class="card-body">
+        <h2 class="h5" id="catalogue-heading">官方係數（最新版本，共 @Model.Total 項，顯示前 50 項）</h2>
+        <form method="get" class="row g-2 mb-3" role="search">
+            <div class="col-md-6"><label class="visually-hidden" for="catalogue-search">搜尋</label><input class="form-control" id="catalogue-search" name="search" value="@Model.Search" placeholder="名稱或單位" /></div>
+            <div class="col-auto"><button class="btn btn-outline-secondary" type="submit">搜尋</button></div>
+        </form>
+        @if (Model.Rows.Count == 0) { <p class="workspace-empty" id="no-global-factors">尚無全域官方係數；請先執行環境部係數同步。</p> }
+        @foreach (var row in Model.Rows)
+        {
+            var factor = row.Latest;
+            var allowed = (row.Setting?.AllowedActivityKinds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+            <article class="mb-3" id="factor-@factor.FactorId" data-global-factor>
+                <h3 class="h6">@factor.Name：@factor.Value @factor.NumeratorUnitCode / @factor.DenominatorUnitCode（第 @factor.VersionNumber 版，@factor.PublicationStatus，@factor.SourceDatasetVersion）</h3>
+                @if (Model.CanManage)
+                {
+                    <form method="post" asp-page-handler="Save" asp-route-search="@Model.Search" class="row g-2">
+                        <input type="hidden" name="factorId" value="@factor.FactorId" />
+                        @if (row.Setting is not null) { <input type="hidden" name="rowVersion" value="@row.Setting.RowVersion" /> }
+                        <div class="col-md-2 form-check"><input class="form-check-input" type="checkbox" id="hidden-@factor.FactorId" name="hidden" value="true" checked="@(row.Setting?.Hidden == true)" /><label class="form-check-label" for="hidden-@factor.FactorId">隱藏</label></div>
+                        <div class="col-md-3"><label class="form-label" for="alias-@factor.FactorId">別名</label><input class="form-control" id="alias-@factor.FactorId" name="alias" maxlength="500" value="@row.Setting?.Alias" /></div>
+                        <div class="col-md-3"><label class="form-label" for="kinds-@factor.FactorId">限用活動類型（不選＝不限）</label>
+                            <select class="form-select" id="kinds-@factor.FactorId" name="allowedKinds" multiple size="3">
+                                @foreach (var kind in kinds) { <option value="@kind" selected="@allowed.Contains(kind.ToString())">@kind</option> }
+                            </select></div>
+                        <div class="col-md-3"><label class="form-label" for="override-@factor.FactorId">組織覆寫係數</label>
+                            <select class="form-select" id="override-@factor.FactorId" name="overrideFactorId">
+                                <option value="">不覆寫</option>
+                                @foreach (var own in Model.OwnFactors) { <option value="@own.FactorId" selected="@(row.Setting?.OverrideFactorId == own.FactorId)">@own.Name</option> }
+                            </select></div>
+                        <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit">儲存</button></div>
+                    </form>
+                }
+                else if (row.Setting is not null)
+                {
+                    <p>組織設定：@(row.Setting.Hidden ? "已隱藏" : "使用中")@(row.Setting.Alias != "" ? $"，別名「{row.Setting.Alias}」" : "")</p>
+                }
+            </article>
+        }
+    </div>
+</section>

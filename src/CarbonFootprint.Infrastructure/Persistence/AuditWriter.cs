@@ -81,7 +81,7 @@ public sealed class AuditWriter(CarbonFootprintDbContext db)
         var sourceField = entry.Entity switch
         {
             PcrVersionRecord or EmissionFactorVersionRecord => (Field: "OriginalDocumentSha256", Name: "sourceDocumentSha256"),
-            EvidenceFileRecord => (Field: "Sha256", Name: "evidenceFileSha256"),
+            EvidenceDocumentVersionRecord => (Field: "Sha256", Name: "evidenceFileSha256"),
             ActivityDataRecord => (Field: "EvidenceSha256", Name: "evidenceFileSha256"),
             _ => default
         };

@@ -1,0 +1,140 @@
+@page
+@using CarbonFootprint.Application.Exports
+@using CarbonFootprint.Domain.Modules.Calculations
+@using CarbonFootprint.Domain.Modules.Inventories
+@using CarbonFootprint.Infrastructure.Governance
+@model CarbonFootprint.Web.Pages.CompareModel
+@{
+    ViewData["Title"] = "版本比較與影響分析";
+    string Kind(RecordChangeKind kind) => kind switch { RecordChangeKind.Added => "新增", RecordChangeKind.Removed => "移除", _ => "變更" };
+    string Area(string area) => area switch { "Project" => "盤查設定", "Stage" => "階段", "Activity" => "活動", _ => "驗證警示" };
+    string Reason(ChangeImpactReason reason) => reason switch
+    {
+        ChangeImpactReason.FactorWithdrawn => "係數已撤回",
+        ChangeImpactReason.FactorSuperseded => "係數有新版",
+        ChangeImpactReason.PcrWithdrawn => "PCR 已撤回",
+        ChangeImpactReason.PcrSuperseded => "PCR 已被取代",
+        ChangeImpactReason.PcrExpired => "PCR 已到期",
+        ChangeImpactReason.FormulaChanged => "公式規則變更",
+        ChangeImpactReason.UnitCatalogueChanged => "單位目錄變更",
+        _ => "佐證失效"
+    };
+    string StageLabel(string key) => Enum.TryParse<LifecycleStage>(key, out var stage) ? InventoryDisplayNames.Stage(stage) : key;
+    string Number(decimal value) => value.ToString("+0.######;-0.######;0");
+    string Percent(decimal? value) => value is { } percent ? percent.ToString("+0.####;-0.####;0") + "%" : "—";
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">報表 / 分析</p>
+    <h1>版本比較與影響分析</h1>
+    <p>比較兩個計算版本的輸入與結果，或試算替換係數的情境。分析只讀取不可變的計算快照，不會建立或修改正式計算結果。</p>
+    <a asp-page="/Reports">返回報表</a>
+</header>
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+
+<section class="card mb-3" aria-labelledby="compare-heading">
+    <div class="card-body">
+        <h2 class="h5" id="compare-heading">選擇比較對象</h2>
+        <form method="get" id="compare-form">
+            <label class="form-label" for="baseline-run">基準計算版本</label>
+            <select class="form-select" id="baseline-run" name="baselineRunId" required>
+                <option value="">請選擇</option>
+                @foreach (var run in Model.Runs) { <option value="@run.Id" selected="@(run.Id == Model.BaselineRunId)">@run.Label</option> }
+            </select>
+            <label class="form-label" for="candidate-run">比較計算版本（可跨盤查版本）</label>
+            <select class="form-select" id="candidate-run" name="candidateRunId">
+                <option value="">（不比較，改做情境試算）</option>
+                @foreach (var run in Model.Runs) { <option value="@run.Id" selected="@(run.Id == Model.CandidateRunId)">@run.Label</option> }
+            </select>
+            @if (Model.BaselineFactors.Count > 0 && Model.CandidateRunId is null)
+            {
+                <label class="form-label" for="replace-factor">情境：要替換的係數</label>
+                <select class="form-select" id="replace-factor" name="replaceFactorVersionId">
+                    <option value="">請選擇</option>
+                    @foreach (var factor in Model.BaselineFactors) { <option value="@factor.Id" selected="@(factor.Id == Model.ReplaceFactorVersionId)">@factor.Label</option> }
+                </select>
+                @if (Model.SubstituteFactors.Count > 0)
+                {
+                    <label class="form-label" for="substitute-factor">情境：改用係數（同單位）</label>
+                    <select class="form-select" id="substitute-factor" name="substituteFactorVersionId">
+                        @foreach (var factor in Model.SubstituteFactors) { <option value="@factor.Id" selected="@(factor.Id == Model.SubstituteFactorVersionId)">@factor.Label</option> }
+                    </select>
+                }
+            }
+            <button class="btn btn-primary mt-2" type="submit">比較</button>
+        </form>
+    </div>
+</section>
+
+@if (Model.Comparison is { } comparison)
+{
+    <section class="card mb-3 @(Model.IsScenario ? "border-warning" : string.Empty)" aria-labelledby="result-heading" id="comparison-result" data-scenario="@Model.IsScenario.ToString().ToLowerInvariant()">
+        <div class="card-body">
+            <h2 class="h5" id="result-heading">@(Model.IsScenario ? "情境試算（非正式結果，不會保存）" : "比較結果")</h2>
+            @if (Model.IsScenario)
+            {
+                <p class="text-warning" id="scenario-notice">@Model.ScenarioDescription。此結果僅供分析，與已核准或查驗的計算版本分開，不得作為正式碳足跡。</p>
+            }
+            <p>產品總量：@comparison.Product.Baseline → @comparison.Product.Candidate（差異 @Number(comparison.Product.Delta)，@Percent(comparison.Product.Percent)）</p>
+            <table class="table" id="stage-deltas">
+                <thead><tr><th scope="col">階段</th><th scope="col">基準</th><th scope="col">比較</th><th scope="col">差異</th><th scope="col">變化率</th></tr></thead>
+                <tbody>
+                    @foreach (var stage in comparison.Stages)
+                    {
+                        <tr><td>@StageLabel(stage.Key)</td><td>@stage.Baseline</td><td>@stage.Candidate</td><td>@Number(stage.Delta)</td><td>@Percent(stage.Percent)</td></tr>
+                    }
+                </tbody>
+            </table>
+            <h3 class="h6">熱點排序（依差異絕對值）</h3>
+            <table class="table" id="hotspots">
+                <thead><tr><th scope="col">#</th><th scope="col">活動</th><th scope="col">基準</th><th scope="col">比較</th><th scope="col">差異</th><th scope="col">變化率</th></tr></thead>
+                <tbody>
+                    @foreach (var (hotspot, index) in comparison.Hotspots.Take(50).Select((item, index) => (item, index)))
+                    {
+                        <tr><td>@(index + 1)</td><td>@hotspot.Label</td><td>@hotspot.Baseline</td><td>@hotspot.Candidate</td><td>@Number(hotspot.Delta)</td><td>@Percent(hotspot.Percent)</td></tr>
+                    }
+                </tbody>
+            </table>
+            @if (!Model.IsScenario)
+            {
+                <h3 class="h6">輸入差異（@comparison.Changes.Count）</h3>
+                <table class="table" id="record-changes">
+                    <thead><tr><th scope="col">類型</th><th scope="col">範圍</th><th scope="col">項目</th><th scope="col">欄位</th><th scope="col">基準</th><th scope="col">比較</th></tr></thead>
+                    <tbody>
+                        @foreach (var change in comparison.Changes.Take(500))
+                        {
+                            <tr data-change-kind="@change.Kind"><td>@Kind(change.Kind)</td><td>@Area(change.Area)</td><td>@change.Key</td><td>@change.Field</td><td>@change.Before</td><td>@change.After</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </section>
+}
+
+<section class="card mb-3" aria-labelledby="impact-heading">
+    <div class="card-body">
+        <h2 class="h5" id="impact-heading">變更影響（@Model.Impacts.Count）</h2>
+        <p class="workspace-help">列出仍有效的盤查版本中，因係數撤回／改版、PCR 撤回／取代／到期、公式或單位目錄變更、佐證失效而需重新計算或處理者。</p>
+        @if (Model.Impacts.Count == 0)
+        {
+            <p class="workspace-empty">目前沒有受影響的盤查版本。</p>
+        }
+        else
+        {
+            <table class="table" id="change-impacts">
+                <thead><tr><th scope="col">產品／盤查版本</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col">對象</th><th scope="col">說明</th></tr></thead>
+                <tbody>
+                    @foreach (var impact in Model.Impacts)
+                    {
+                        <tr data-impact-reason="@impact.Reason">
+                            <td><a asp-page="/Review" asp-route-projectVersionId="@impact.ProjectVersionId">@impact.ProductName 第 @impact.InventoryVersion 版</a></td>
+                            <td>@InventoryDisplayNames.WorkflowStatus(Enum.Parse<InventoryWorkflowStatus>(impact.WorkflowStatus))</td>
+                            <td>@Reason(impact.Reason)</td><td>@impact.Subject</td><td>@impact.Detail</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</section>

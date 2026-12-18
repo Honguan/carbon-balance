@@ -1,0 +1,294 @@
+@page
+@using CarbonFootprint.Application.Exports
+@using CarbonFootprint.Domain.Modules.Evidence
+@using CarbonFootprint.Domain.Modules.Inventories
+@model CarbonFootprint.Web.Pages.ReviewModel
+@{
+    ViewData["Title"] = "審查與查驗";
+    var status = Model.Status;
+    string Name(Guid? id) => id is { } value && Model.UserNames.TryGetValue(value, out var name) ? name : "—";
+    string Severity(string code) => code switch { "Major" => "重大", "Minor" => "輕微", _ => "觀察" };
+    string FindingStatus(string code) => code switch { "Open" => "待處理", "Responded" => "已回覆", "Resolved" => "已解決", _ => "已接受" };
+    string Category(string code) => code switch
+    {
+        "Boundary" => "系統邊界", "ActivityData" => "活動數據", "Factor" => "排放係數", "Allocation" => "分配",
+        "Evidence" => "佐證", "Calculation" => "計算", "Documentation" => "文件", _ => "其他"
+    };
+    string Target(string code) => code switch
+    {
+        "InventoryProjectVersion" => "整份盤查", "StageDeclaration" => "階段宣告", "Activity" => "活動數據",
+        "Factor" => "排放係數", "EvidenceDocumentVersion" => "佐證版本", _ => "計算快照"
+    };
+    var reviewPhase = InventoryWorkflow.IsUnderReview(status);
+    var verifying = status == InventoryWorkflowStatus.UnderVerification && Model.Verification?.VerifierUserId == Model.ActorId;
+    var canRaiseFindings = Model.IsIndependent && ((reviewPhase && Model.CanReview) || (verifying && Model.CanVerify));
+    var currentPhase = reviewPhase ? ReviewFindingCodes.Review : ReviewFindingCodes.Verification;
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">盤查治理 / 審查與查驗</p>
+    <h1>@Model.ProductName：審查與查驗</h1>
+    <p>目前狀態：<strong id="workflow-status" data-status="@status">@InventoryDisplayNames.WorkflowStatus(status)</strong>
+        @if (Model.ReadyForReview is { } ready)
+        {
+            <span class="ms-2" id="readiness-state">（@(ready ? "完整性檢查通過，可送審" : "完整性檢查未通過")）</span>
+        }
+    </p>
+    @if (!Model.IsIndependent && (Model.CanReview || Model.CanVerify))
+    {
+        <p class="text-warning" id="independence-notice">您曾建立或編修此版本；依職責分離原則，不能審查、核准或查驗它。</p>
+    }
+    <a asp-page="/Workspace" asp-route-section="results" asp-route-projectVersionId="@Model.ProjectVersionId">返回計算與結果</a>
+</header>
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="alert alert-success" role="status">@Model.StatusMessage</div>
+}
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+
+<section class="card mb-3" aria-labelledby="actions-heading">
+    <div class="card-body">
+        <h2 class="h5" id="actions-heading">可執行的動作</h2>
+        @if (reviewPhase && Model.CanReview && Model.IsIndependent)
+        {
+            @if (status != InventoryWorkflowStatus.InReview)
+            {
+                <form method="post" asp-page-handler="StartReview" asp-route-projectVersionId="@Model.ProjectVersionId" class="mb-2">
+                    <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
+                    <button class="btn btn-outline-primary" type="submit">開始審查</button>
+                </form>
+            }
+            <form method="post" asp-page-handler="Decide" asp-route-projectVersionId="@Model.ProjectVersionId" id="review-decision">
+                <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
+                <label class="form-label" for="review-comment">審查意見（要求補正時必填）</label>
+                <textarea class="form-control" id="review-comment" name="reviewComment" maxlength="4000"></textarea>
+                <button class="btn btn-success mt-2" name="decision" value="Approved" type="submit">核准</button>
+                <button class="btn btn-outline-warning mt-2" name="decision" value="ChangesRequested" type="submit">要求補正</button>
+            </form>
+        }
+        else if (status == InventoryWorkflowStatus.Approved && Model.CanManage)
+        {
+            <form method="post" asp-page-handler="RequestVerification" asp-route-projectVersionId="@Model.ProjectVersionId" id="request-verification">
+                <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
+                <label class="form-label" for="verification-organization">查驗機構</label>
+                <input class="form-control" id="verification-organization" name="verificationOrganization" maxlength="300" required />
+                <label class="form-label" for="verifier-qualification">查驗人員資格</label>
+                <input class="form-control" id="verifier-qualification" name="verifierQualification" maxlength="500" required />
+                <label class="form-label" for="engagement-reference">委任編號</label>
+                <input class="form-control" id="engagement-reference" name="engagementReference" maxlength="200" required />
+                <label class="form-label" for="verification-scope">查驗範圍</label>
+                <textarea class="form-control" id="verification-scope" name="scope" maxlength="4000" required></textarea>
+                <label class="form-label" for="verifier-user">查驗人員</label>
+                <select class="form-select" id="verifier-user" name="verifierUserId" required>
+                    @foreach (var verifier in Model.Verifiers)
+                    {
+                        <option value="@verifier.UserId">@verifier.Email</option>
+                    }
+                </select>
+                @if (Model.Verifiers.Count == 0)
+                {
+                    <p class="workspace-help">組織內尚無外部查驗者成員；請先由組織管理邀請並指派「外部查驗者」角色。</p>
+                }
+                <button class="btn btn-primary mt-2" type="submit" disabled="@(Model.Verifiers.Count == 0)">申請外部查驗</button>
+            </form>
+        }
+        else if (status == InventoryWorkflowStatus.VerificationRequested && Model.CanVerify && Model.Verification?.VerifierUserId == Model.ActorId && Model.IsIndependent)
+        {
+            <form method="post" asp-page-handler="StartVerification" asp-route-projectVersionId="@Model.ProjectVersionId">
+                <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
+                <button class="btn btn-primary" type="submit">開始查驗</button>
+            </form>
+        }
+        else if (verifying && Model.CanVerify && Model.IsIndependent)
+        {
+            <p><a id="verification-statement-link" asp-page="/Evidence" asp-route-targetType="@EvidenceTargetTypes.Verification" asp-route-targetId="@Model.Verification!.Id">上傳簽署之查驗聲明與工作底稿</a></p>
+            <form method="post" asp-page-handler="Conclude" asp-route-projectVersionId="@Model.ProjectVersionId" id="conclude-verification">
+                <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
+                <label class="form-label" for="sampling-plan">抽樣計畫</label>
+                <textarea class="form-control" id="sampling-plan" name="samplingPlan" maxlength="4000" required></textarea>
+                <label class="form-label" for="sampling-records">抽樣紀錄</label>
+                <textarea class="form-control" id="sampling-records" name="samplingRecords" maxlength="8000" required></textarea>
+                <label class="form-label" for="checklist-summary">查核清單摘要</label>
+                <textarea class="form-control" id="checklist-summary" name="checklistSummary" maxlength="8000" required></textarea>
+                <label class="form-label" for="verification-statement">查驗結論聲明</label>
+                <textarea class="form-control" id="verification-statement" name="statement" maxlength="8000" required></textarea>
+                <button class="btn btn-success mt-2" name="decision" value="Verified" type="submit">查驗通過</button>
+                <button class="btn btn-outline-danger mt-2" name="decision" value="Rejected" type="submit">查驗未通過</button>
+            </form>
+        }
+        else if (status == InventoryWorkflowStatus.Verified && Model.CanManage)
+        {
+            <form method="post" asp-page-handler="Publish" asp-route-projectVersionId="@Model.ProjectVersionId" id="publish-inventory">
+                <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
+                <label class="form-label" for="valid-until">有效期限</label>
+                <input class="form-control" id="valid-until" name="validUntil" type="date" required />
+                <button class="btn btn-primary mt-2" type="submit">發布碳足跡</button>
+            </form>
+        }
+        else
+        {
+            <p class="workspace-empty">目前沒有您可以執行的狀態變更。</p>
+        }
+
+        @if (status is InventoryWorkflowStatus.Published or InventoryWorkflowStatus.Verified && Model.CanManage)
+        {
+            <p class="mt-3">發布日：@Model.Project.PublishedAt?.ToString("yyyy-MM-dd")；有效期限：@Model.Project.ValidUntil?.ToString("yyyy-MM-dd")</p>
+            @if (status == InventoryWorkflowStatus.Published && Model.Project.ValidUntil < DateOnly.FromDateTime(DateTime.UtcNow))
+            {
+                <form method="post" asp-page-handler="Expire" asp-route-projectVersionId="@Model.ProjectVersionId">
+                    <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
+                    <button class="btn btn-outline-secondary" type="submit">標示為過期</button>
+                </form>
+            }
+            <form method="post" asp-page-handler="Revoke" asp-route-projectVersionId="@Model.ProjectVersionId" class="mt-2">
+                <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
+                <label class="form-label" for="revocation-reason">撤銷原因</label>
+                <input class="form-control" id="revocation-reason" name="reason" maxlength="2000" required />
+                <button class="btn btn-outline-danger mt-2" type="submit">撤銷</button>
+            </form>
+        }
+        @if (Model.Project.RevokedAt is not null)
+        {
+            <p class="mt-3">撤銷於 @Model.Project.RevokedAt?.ToString("yyyy-MM-dd")：@Model.Project.RevocationReason</p>
+        }
+    </div>
+</section>
+
+<section class="card mb-3" aria-labelledby="findings-heading">
+    <div class="card-body">
+        <h2 class="h5" id="findings-heading">審查與查驗發現（@Model.Findings.Count）</h2>
+        @if (Model.Findings.Count > 0)
+        {
+            <div class="table-responsive">
+                <table class="table" id="review-findings">
+                    <thead><tr><th scope="col">階段</th><th scope="col">嚴重度</th><th scope="col">類別／對象</th><th scope="col">內容</th><th scope="col">負責人／期限</th><th scope="col">狀態</th><th scope="col">回覆與結案</th></tr></thead>
+                    <tbody>
+                        @foreach (var finding in Model.Findings)
+                        {
+                            var open = ReviewFindingCodes.IsOpen(finding.Status);
+                            <tr id="finding-@finding.Id" data-finding-status="@finding.Status">
+                                <td>@(finding.Phase == ReviewFindingCodes.Review ? "審查" : "查驗")（第 @finding.CycleNumber 輪）</td>
+                                <td>@Severity(finding.Severity)</td>
+                                <td>@Category(finding.Category)／@Target(finding.TargetType)</td>
+                                <td>@finding.Description<br /><a asp-page="/Evidence" asp-route-targetType="@EvidenceTargetTypes.ReviewFinding" asp-route-targetId="@finding.Id">佐證</a></td>
+                                <td>@Name(finding.OwnerUserId)／@finding.DueDate?.ToString("yyyy-MM-dd")</td>
+                                <td>@FindingStatus(finding.Status)</td>
+                                <td>
+                                    @if (finding.Response is not null) { <p>回覆（@Name(finding.RespondedBy)）：@finding.Response</p> }
+                                    @if (finding.Resolution is not null) { <p>結案（@Name(finding.ResolvedBy)）：@finding.Resolution</p> }
+                                    @if (open && Model.CanEdit && InventoryWorkflow.AllowsEditing(status))
+                                    {
+                                        <form method="post" asp-page-handler="Respond" asp-route-projectVersionId="@Model.ProjectVersionId">
+                                            <input type="hidden" name="findingId" value="@finding.Id" />
+                                            <input type="hidden" name="rowVersion" value="@finding.RowVersion" />
+                                            <label class="visually-hidden" for="response-@finding.Id">回覆</label>
+                                            <textarea class="form-control" id="response-@finding.Id" name="response" maxlength="4000" required></textarea>
+                                            <button class="btn btn-sm btn-outline-primary mt-1" type="submit">回覆</button>
+                                        </form>
+                                    }
+                                    @if (open && canRaiseFindings && finding.Phase == currentPhase)
+                                    {
+                                        <form method="post" asp-page-handler="CloseFinding" asp-route-projectVersionId="@Model.ProjectVersionId">
+                                            <input type="hidden" name="findingId" value="@finding.Id" />
+                                            <input type="hidden" name="rowVersion" value="@finding.RowVersion" />
+                                            <label class="visually-hidden" for="resolution-@finding.Id">結案說明</label>
+                                            <textarea class="form-control" id="resolution-@finding.Id" name="resolution" maxlength="4000" required></textarea>
+                                            <button class="btn btn-sm btn-success mt-1" name="accept" value="false" type="submit">已解決</button>
+                                            <button class="btn btn-sm btn-outline-secondary mt-1" name="accept" value="true" type="submit">接受不改善</button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (canRaiseFindings)
+        {
+            <form method="post" asp-page-handler="AddFinding" asp-route-projectVersionId="@Model.ProjectVersionId" id="add-finding" class="border rounded p-2">
+                <h3 class="h6">新增發現</h3>
+                <label class="form-label" for="finding-severity">嚴重度</label>
+                <select class="form-select" id="finding-severity" name="severity">
+                    @foreach (var code in ReviewFindingCodes.Severities) { <option value="@code">@Severity(code)</option> }
+                </select>
+                <label class="form-label" for="finding-category">類別</label>
+                <select class="form-select" id="finding-category" name="category">
+                    @foreach (var code in ReviewFindingCodes.Categories) { <option value="@code">@Category(code)</option> }
+                </select>
+                <label class="form-label" for="finding-target-type">對象</label>
+                <select class="form-select" id="finding-target-type" name="targetType">
+                    @foreach (var code in ReviewFindingCodes.TargetTypes) { <option value="@code">@Target(code)</option> }
+                </select>
+                <label class="form-label" for="finding-target-id">對象識別碼（整份盤查免填）</label>
+                <input class="form-control" id="finding-target-id" name="targetId" />
+                <label class="form-label" for="finding-description">發現內容</label>
+                <textarea class="form-control" id="finding-description" name="description" maxlength="4000" required></textarea>
+                <label class="form-label" for="finding-due">改善期限</label>
+                <input class="form-control" id="finding-due" name="dueDate" type="date" />
+                <button class="btn btn-outline-primary mt-2" type="submit">記錄發現</button>
+            </form>
+        }
+    </div>
+</section>
+
+<section class="card mb-3" aria-labelledby="cycles-heading">
+    <div class="card-body">
+        <h2 class="h5" id="cycles-heading">送審紀錄</h2>
+        @if (Model.Cycles.Count == 0)
+        {
+            <p class="workspace-empty">尚未送審。</p>
+        }
+        else
+        {
+            <table class="table" id="review-cycles">
+                <thead><tr><th scope="col">輪次</th><th scope="col">送審</th><th scope="col">計算快照總量</th><th scope="col">與上一輪差異</th><th scope="col">結果</th></tr></thead>
+                <tbody>
+                    @foreach (var view in Model.Cycles)
+                    {
+                        <tr>
+                            <td>@view.Cycle.CycleNumber</td>
+                            <td>@view.Cycle.SubmittedAt.ToString("yyyy-MM-dd HH:mm")（@Name(view.Cycle.SubmittedBy)）</td>
+                            <td>@view.ProductTotal</td>
+                            <td>
+                                @if (view.ChangeFromPrevious is { } diff)
+                                {
+                                    <span>產品總量 @diff.ProductDelta.ToString("+0.######;-0.######;0")</span>
+                                    @foreach (var stage in diff.Stages.Where(item => item.Delta != 0))
+                                    {
+                                        <br /><span>@InventoryDisplayNames.Stage(stage.Stage) @stage.Delta.ToString("+0.######;-0.######;0")</span>
+                                    }
+                                }
+                                else { <span>—</span> }
+                            </td>
+                            <td>@(view.Cycle.Outcome is { } outcome ? InventoryDisplayNames.WorkflowStatus(Enum.Parse<InventoryWorkflowStatus>(outcome)) : "審查中")
+                                @if (view.Cycle.DecisionComment is not null) { <br /><span>@view.Cycle.DecisionComment</span> }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</section>
+
+@if (Model.Verification is { } verification)
+{
+    <section class="card mb-3" aria-labelledby="verification-heading">
+        <div class="card-body">
+            <h2 class="h5" id="verification-heading">外部查驗</h2>
+            <dl class="row">
+                <dt class="col-sm-3">查驗機構</dt><dd class="col-sm-9">@verification.VerificationOrganization</dd>
+                <dt class="col-sm-3">查驗人員</dt><dd class="col-sm-9">@Name(verification.VerifierUserId)（@verification.VerifierQualification）</dd>
+                <dt class="col-sm-3">委任編號</dt><dd class="col-sm-9">@verification.EngagementReference</dd>
+                <dt class="col-sm-3">範圍</dt><dd class="col-sm-9">@verification.Scope</dd>
+                @if (verification.ConcludedAt is not null)
+                {
+                    <dt class="col-sm-3">結論</dt><dd class="col-sm-9">@InventoryDisplayNames.WorkflowStatus(Enum.Parse<InventoryWorkflowStatus>(verification.Conclusion!))：@verification.ConclusionStatement</dd>
+                    <dt class="col-sm-3">聲明文件 SHA-256</dt><dd class="col-sm-9"><code>@verification.StatementSha256</code></dd>
+                }
+            </dl>
+            <a asp-page="/Evidence" asp-route-targetType="@EvidenceTargetTypes.Verification" asp-route-targetId="@verification.Id">查驗文件</a>
+        </div>
+    </section>
+}

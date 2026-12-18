@@ -258,10 +258,10 @@ if (args.Contains("--sync-factors", StringComparer.Ordinal))
             $"deployment-{Guid.NewGuid():N}",
             CancellationToken.None);
         app.Logger.LogInformation(
-            "Deployment MOENV factor import completed for {OrganizationCount} organizations: {CreatedCount} created and published, {PublishedExistingCount} existing drafts published, {UnchangedCount} unchanged, {SkippedCount} skipped.",
+            "Deployment MOENV factor import completed for {OrganizationCount} organizations: {CreatedCount} global versions created, {WithdrawnCount} removed source records withdrawn, {UnchangedCount} unchanged, {SkippedCount} skipped.",
             result.OrganizationCount,
             result.CreatedCount,
-            result.PublishedExistingCount,
+            result.WithdrawnCount,
             result.UnchangedCount,
             result.SkippedCount);
     }

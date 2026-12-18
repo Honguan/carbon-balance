@@ -30,14 +30,7 @@
         "Withdrawn" => "已撤回",
         _ => "其他狀態"
     };
-    string WorkflowStatusName(InventoryWorkflowStatus status) => status switch
-    {
-        InventoryWorkflowStatus.Draft => "草稿",
-        InventoryWorkflowStatus.Submitted => "已提交",
-        InventoryWorkflowStatus.ChangesRequested => "退回補正",
-        InventoryWorkflowStatus.Approved => "已核准",
-        _ => "其他狀態"
-    };
+    string WorkflowStatusName(InventoryWorkflowStatus status) => InventoryDisplayNames.WorkflowStatus(status);
     string FormalStageName(LifecycleStage stage) => stage switch
     {
         LifecycleStage.RawMaterial => "原料取得階段",
@@ -76,6 +69,7 @@
         "Contributor" => "編輯者",
         "Reviewer" => "審查者",
         "Viewer" => "檢視者",
+        "Verifier" => "外部查驗者",
         _ => "其他角色"
     };
     string FormulaName(string formulaId) => formulaId switch
@@ -658,6 +652,7 @@ else
                             var workflowStatus = Enum.Parse<InventoryWorkflowStatus>(inventory.WorkflowStatus);
                             <li class="mb-3">
                                 @InventoryLabel(inventory)／@WorkflowStatusName(workflowStatus)
+                                <a class="ms-2" asp-page="/Review" asp-route-projectVersionId="@inventory.Id">審查、查驗與發布</a>
                                 @if (Model.CanEditData && InventoryWorkflow.AllowsEditing(workflowStatus))
                                 {
                                     @foreach (var declaration in Model.StageDeclarations.Where(item => item.InventoryProjectVersionId == inventory.Id))
@@ -673,7 +668,7 @@ else
                                         </form>
                                     }
                                 }
-                                else if (Model.CanReviewInventory && workflowStatus == InventoryWorkflowStatus.Submitted)
+                                else if (Model.CanReviewInventory && InventoryWorkflow.IsUnderReview(workflowStatus))
                                 {
                                     <form class="mt-1" method="post" asp-page-handler="ReviewInventory" preserve-input-for="ReviewInventory-@inventory.Id" asp-route-projectVersionId="@Model.ProjectVersionId">
                                         <input type="hidden" name="inventoryProjectVersionId" value="@inventory.Id" />
@@ -781,7 +776,8 @@ else
                                                     var formulaKind = ActivityAmountFormula.IsTransport(kind)
                                                         ? "transport"
                                                         : ActivityAmountFormula.IsUseScenario(kind) ? "use" : "direct";
-                                                    <option value="@kind" data-formula-kind="@formulaKind">@ActivityKindName(kind)</option>
+                                                    var amountFormula = ActivityAmountFormula.ForKind(kind);
+                                                    <option value="@kind" data-formula-kind="@formulaKind" data-formula-id="@amountFormula.Id" data-formula-inputs="@string.Join(',', amountFormula.Inputs.Select(input => input.Name))" title="@amountFormula.Description">@ActivityKindName(kind)</option>
                                                 }
                                             </select>
                                         </div>
@@ -907,6 +903,37 @@ else
                                             <label class="form-label" for="weight-@stageSection.Slug">運輸重量（kg）</label>
                                             <input class="form-control" type="number" step="any" min="0" id="weight-@stageSection.Slug" name="transportWeightKg" />
                                         </div>
+                                        @{
+                                            var editingLeg = Model.EditingActivity?.TransportLegJson is { } legJson
+                                                ? System.Text.Json.JsonSerializer.Deserialize<CarbonFootprint.Domain.Modules.Transport.TransportLeg>(legJson) : null;
+                                        }
+                                        <fieldset class="lifecycle-field lifecycle-field--wide" data-transport-leg hidden>
+                                            <legend class="h6">多段運輸路段（選填；同一運輸鏈的各段依順序填寫為多筆運輸活動）</legend>
+                                            <div class="row g-2">
+                                                <div class="col-md-4"><label class="form-label" for="leg-chain-@stageSection.Slug">運輸鏈名稱</label><input class="form-control" id="leg-chain-@stageSection.Slug" name="transportLeg.ChainName" maxlength="200" value="@editingLeg?.ChainName" /></div>
+                                                <div class="col-md-2"><label class="form-label" for="leg-seq-@stageSection.Slug">第幾段</label><input class="form-control" id="leg-seq-@stageSection.Slug" name="transportLeg.Sequence" type="number" min="1" value="@editingLeg?.Sequence" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-origin-@stageSection.Slug">起點</label><input class="form-control" id="leg-origin-@stageSection.Slug" name="transportLeg.Origin" maxlength="200" value="@editingLeg?.Origin" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-destination-@stageSection.Slug">終點</label><input class="form-control" id="leg-destination-@stageSection.Slug" name="transportLeg.Destination" maxlength="200" value="@editingLeg?.Destination" /></div>
+                                                <div class="col-md-3">
+                                                    <label class="form-label" for="leg-mode-@stageSection.Slug">運輸方式</label>
+                                                    <select class="form-select" id="leg-mode-@stageSection.Slug" name="transportLeg.Mode">
+                                                        @foreach (var (mode, label) in new[] { ("Road", "公路"), ("Rail", "鐵路"), ("Sea", "海運"), ("Air", "空運"), ("InlandWaterway", "內河"), ("Pipeline", "管線"), ("Custom", "自訂") })
+                                                        {
+                                                            <option value="@mode" selected="@(editingLeg?.Mode.ToString() == mode)">@label</option>
+                                                        }
+                                                    </select>
+                                                </div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-vehicle-@stageSection.Slug">車輛／船舶／機型等級</label><input class="form-control" id="leg-vehicle-@stageSection.Slug" name="transportLeg.VehicleClass" maxlength="200" value="@editingLeg?.VehicleClass" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-fuel-@stageSection.Slug">燃料</label><input class="form-control" id="leg-fuel-@stageSection.Slug" name="transportLeg.FuelType" maxlength="100" value="@editingLeg?.FuelType" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-distance-@stageSection.Slug">距離來源</label><input class="form-control" id="leg-distance-@stageSection.Slug" name="transportLeg.DistanceSource" maxlength="300" value="@editingLeg?.DistanceSource" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-load-@stageSection.Slug">裝載率（0～1，紀錄用）</label><input class="form-control" id="leg-load-@stageSection.Slug" name="transportLeg.LoadFactor" type="number" step="any" min="0" max="1" value="@editingLeg?.LoadFactor" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-empty-@stageSection.Slug">空車回程比例（0～1，紀錄用）</label><input class="form-control" id="leg-empty-@stageSection.Slug" name="transportLeg.EmptyReturnRatio" type="number" step="any" min="0" max="1" value="@editingLeg?.EmptyReturnRatio" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-transship-@stageSection.Slug">轉運說明</label><input class="form-control" id="leg-transship-@stageSection.Slug" name="transportLeg.Transshipment" maxlength="300" value="@editingLeg?.Transshipment" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-custom-@stageSection.Slug">自訂方式說明</label><input class="form-control" id="leg-custom-@stageSection.Slug" name="transportLeg.CustomModeDescription" maxlength="300" value="@editingLeg?.CustomModeDescription" /></div>
+                                                <div class="col-md-3 form-check mt-4"><input class="form-check-input" id="leg-cold-@stageSection.Slug" name="transportLeg.Refrigerated" type="checkbox" value="true" checked="@(editingLeg?.Refrigerated == true)" /><label class="form-check-label" for="leg-cold-@stageSection.Slug">冷藏／冷凍運輸</label></div>
+                                            </div>
+                                            <p class="workspace-help">裝載率、空車回程與冷藏為紀錄用假設，須已反映在所選係數中；系統不另行調整排放量。</p>
+                                        </fieldset>
                                         <div class="lifecycle-field" data-use-input hidden>
                                             <label class="form-label" for="lifetime-@stageSection.Slug">使用壽命／期間數</label>
                                             <input class="form-control" type="number" step="any" min="0" id="lifetime-@stageSection.Slug" name="useLifetime" />
@@ -975,6 +1002,49 @@ else
                                             <label class="form-label" for="allocation-@stageSection.Slug">分配比例（0～1）</label>
                                             <input class="form-control" id="allocation-@stageSection.Slug" name="allocationFactor" type="number" min="0.000000000000001" max="1" step="any" value="1" required />
                                         </div>
+                                        @{
+                                            var editingQuality = Model.EditingActivity?.QualityAssessmentJson is { } qualityJson
+                                                ? System.Text.Json.JsonSerializer.Deserialize<CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment>(qualityJson) : null;
+                                        }
+                                        <fieldset class="lifecycle-field lifecycle-field--wide">
+                                            <legend class="h6">結構化資料品質與不確定度（選填；五個面向 1＝最佳、5＝最差，全部「未評估」表示不填）</legend>
+                                            <div class="row g-2">
+                                                @foreach (var (field, label, current) in new[] { ("Reliability", "可靠度", editingQuality?.Reliability), ("Completeness", "完整性", editingQuality?.Completeness), ("Temporal", "時間代表性", editingQuality?.Temporal), ("Geographical", "地理代表性", editingQuality?.Geographical), ("Technological", "技術代表性", editingQuality?.Technological) })
+                                                {
+                                                    <div class="col-md-2">
+                                                        <label class="form-label" for="dq-@field-@stageSection.Slug">@label</label>
+                                                        <select class="form-select" id="dq-@field-@stageSection.Slug" name="qualityAssessment.@field">
+                                                            <option value="0">未評估</option>
+                                                            @for (var score = 1; score <= 5; score++) { <option value="@score" selected="@(current == score)">@score</option> }
+                                                        </select>
+                                                    </div>
+                                                }
+                                                <div class="col-md-2">
+                                                    <label class="form-label" for="dq-category-@stageSection.Slug">資料類別</label>
+                                                    <select class="form-select" id="dq-category-@stageSection.Slug" name="qualityAssessment.Category">
+                                                        @foreach (var (category, label) in new[] { ("Measured", "量測"), ("Calculated", "計算"), ("SupplierSpecific", "供應商特定"), ("Estimated", "估算"), ("Proxy", "替代資料") })
+                                                        {
+                                                            <option value="@category" selected="@(editingQuality?.Category.ToString() == category)">@label</option>
+                                                        }
+                                                    </select>
+                                                </div>
+                                                <div class="col-md-3"><label class="form-label" for="dq-ua-@stageSection.Slug">活動量相對不確定度（0～1）</label><input class="form-control" id="dq-ua-@stageSection.Slug" name="qualityAssessment.ActivityUncertainty" type="number" step="any" min="0" max="1" value="@editingQuality?.ActivityUncertainty" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="dq-uf-@stageSection.Slug">係數相對不確定度（0～1）</label><input class="form-control" id="dq-uf-@stageSection.Slug" name="qualityAssessment.FactorUncertainty" type="number" step="any" min="0" max="1" value="@editingQuality?.FactorUncertainty" /></div>
+                                            </div>
+                                        </fieldset>
+                                        @if (Model.AllocationPoolOptions.Count > 0)
+                                        {
+                                            <div class="lifecycle-field">
+                                                <label class="form-label" for="pool-@stageSection.Slug">或套用分配池（以本產品比例取代上方數值）</label>
+                                                <select class="form-select" id="pool-@stageSection.Slug" name="allocationPoolId">
+                                                    <option value="">不使用分配池</option>
+                                                    @foreach (var pool in Model.AllocationPoolOptions)
+                                                    {
+                                                        <option value="@pool.Id" selected="@(Model.EditingActivity?.AllocationPoolId == pool.Id)">@pool.Name 第 @pool.Version 版（@pool.Method，本產品 @pool.Share.ToString("0.###############")）</option>
+                                                    }
+                                                </select>
+                                            </div>
+                                        }
                                         <div class="lifecycle-field">
                                             <label class="form-label" for="quality-@stageSection.Slug">資料品質</label>
                                             <select class="form-select" id="quality-@stageSection.Slug" name="dataQuality" required>
@@ -1003,6 +1073,10 @@ else
                                         <a class="btn btn-link" asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId">取消更正</a>
                                     }
                                 </form>
+                                <a class="btn btn-sm btn-link" asp-page="/Import" asp-route-projectVersionId="@Model.ProjectVersionId">批次匯入活動（CSV／XLSX）</a>
+                                <a class="btn btn-sm btn-link" asp-page="/Allocation">共用資源分配池</a>
+                                <a class="btn btn-sm btn-link" asp-page="/TransportChains" asp-route-projectVersionId="@Model.ProjectVersionId">多段運輸鏈</a>
+                                <a class="btn btn-sm btn-link" asp-page="/Quality" asp-route-projectVersionId="@Model.ProjectVersionId">資料品質與不確定度</a>
 
                                 <div class="lifecycle-saved-data">
                                     <h4>已儲存的@(FormalStageName(stageSection.Stage))資料</h4>
@@ -1015,7 +1089,7 @@ else
                                         <ul class="workspace-records">
                                             @foreach (var activity in stageActivities)
                                             {
-                                                var evidence = Model.EvidenceFiles.SingleOrDefault(item => item.ActivityDataId == activity.Id);
+                                                var activityEvidence = Model.EvidenceFiles.Where(item => item.TargetId == activity.Id).ToArray();
                                                 factorsById.TryGetValue(activity.FactorVersionId, out var activityFactor);
                                                 <li>
                                                     <strong>@activity.Name</strong>
@@ -1041,20 +1115,35 @@ else
                                                         </div>
                                                         <small class="text-muted">停用後不再納入新計算；原始資料、佐證與舊計算保留。</small>
                                                     }
-                                                    @if (evidence is null && Model.CanEditInventory)
+                                                    @if (activityEvidence.Length > 0)
+                                                    {
+                                                        <ul class="evidence-list" data-evidence-count="@activityEvidence.Length">
+                                                            @foreach (var evidence in activityEvidence)
+                                                            {
+                                                                <li>
+                                                                    <span>佐證：@evidence.OriginalFileName／@InventoryDisplayNames.EvidenceCategory(evidence.Category)／第 @evidence.VersionNumber 版／@ScanStatusName(evidence.ScanStatus)</span>
+                                                                    <details class="technical-details"><summary>佐證 SHA-256</summary><code>@evidence.Sha256</code></details>
+                                                                </li>
+                                                            }
+                                                        </ul>
+                                                    }
+                                                    @if (Model.CanEditInventory)
                                                     {
                                                         <form method="post" enctype="multipart/form-data" asp-page-handler="UploadEvidence" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId" preserve-input-for="UploadEvidence-@activity.Id">
                                                             <input type="hidden" name="activityDataId" value="@activity.Id" />
-                                                            <label class="form-label" for="evidence-@activity.Id">佐證檔案</label>
+                                                            <label class="form-label" for="evidence-category-@activity.Id">佐證類別</label>
+                                                            <select class="form-select" id="evidence-category-@activity.Id" name="evidenceCategory" required>
+                                                                @foreach (var category in CarbonFootprint.Domain.Modules.Evidence.EvidenceCategories.All)
+                                                                {
+                                                                    <option value="@category">@InventoryDisplayNames.EvidenceCategory(category)</option>
+                                                                }
+                                                            </select>
+                                                            <label class="form-label" for="evidence-@activity.Id">@(activityEvidence.Length == 0 ? "佐證檔案" : "新增另一份佐證檔案")</label>
                                                             <input class="form-control" type="file" id="evidence-@activity.Id" name="evidenceFile" required />
                                                             <button class="btn btn-sm btn-outline-primary mt-1" type="submit">掃描並上傳</button>
                                                         </form>
                                                     }
-                                                    else if (evidence is not null)
-                                                    {
-                                                        <span>佐證：@evidence.OriginalFileName／@ScanStatusName(evidence.ScanStatus)</span>
-                                                        <details class="technical-details"><summary>佐證 SHA-256</summary><code>@evidence.Sha256</code></details>
-                                                    }
+                                                    <a class="btn btn-sm btn-link" asp-page="/Evidence" asp-route-targetType="Activity" asp-route-targetId="@activity.Id">管理佐證（下載、更換、連結既有文件）</a>
                                                 </li>
                                             }
                                         </ul>

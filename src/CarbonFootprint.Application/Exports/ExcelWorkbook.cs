@@ -248,6 +248,8 @@ public static class ExcelWorkbook
     private static void WriteXml(ZipArchive archive, string path, Action<XmlWriter> write)
     {
         var entry = archive.CreateEntry(path, CompressionLevel.Fastest);
+        // A fixed entry time keeps identical workbooks byte-identical, so archives that contain them hash the same.
+        entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
         using var entryStream = entry.Open();
         using var writer = XmlWriter.Create(entryStream, new XmlWriterSettings
         {

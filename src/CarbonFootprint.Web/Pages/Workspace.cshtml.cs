@@ -183,7 +183,7 @@ public sealed class WorkspaceModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? FactorQuery { get; set; }
 
-    public IReadOnlyList<EvidenceFileRecord> EvidenceFiles { get; private set; } = [];
+    public IReadOnlyList<EvidenceIndexRow> EvidenceFiles { get; private set; } = [];
 
     public IReadOnlyList<UnitRecord> Units { get; private set; } = [];
 
@@ -217,6 +217,7 @@ public sealed class WorkspaceModel : PageModel
     public Guid? ActivityId { get; set; }
 
     public ActivityDataRecord? EditingActivity { get; private set; }
+    public IReadOnlyList<AllocationPoolOption> AllocationPoolOptions { get; private set; } = [];
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
@@ -577,13 +578,13 @@ public sealed class WorkspaceModel : PageModel
         string activityEstimationReason,
         string dataQuality,
         CancellationToken cancellationToken,
-        Guid? activityId = null)
+        Guid? activityId = null, Guid? allocationPoolId = null, CarbonFootprint.Domain.Modules.Transport.TransportLeg? transportLeg = null, CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment? qualityAssessment = null)
         => await CompleteAsync(await _activities.SaveAsync(Operation(), new ActivityInput(
                 inventoryProjectVersionId, lifecycleStage, activityKind, activityName, activityNameOther, supplierOrScenario,
                 equipmentCategory, equipmentCategoryOther, dataSourceType, dataSourceTypeOther, dataProviderType, dataProviderOther,
                 collectionMethod, collectionMethodOther, sourceReference, rawValue, transportDistanceKm, transportWeightKg,
                 useLifetime, useFrequency, useConsumptionPerUse, rawUnitCode, canonicalUnitCode, factorVersionId, allocationFactor,
-                isEstimated, activityEstimationReason, dataQuality), activityId, cancellationToken),
+                isEstimated, activityEstimationReason, dataQuality, allocationPoolId, transportLeg, qualityAssessment), activityId, cancellationToken),
             cancellationToken, stage: Stage);
 
     public async Task<IActionResult> OnPostRemoveActivityAsync(Guid activityId, CancellationToken cancellationToken)
@@ -597,12 +598,12 @@ public sealed class WorkspaceModel : PageModel
 
     public async Task<IActionResult> OnPostUploadEvidenceAsync(
         Guid activityDataId,
-        IFormFile evidenceFile,
+        IFormFile evidenceFile, string? evidenceCategory,
         CancellationToken cancellationToken)
     {
         await using var content = evidenceFile is { Length: > 0 } ? evidenceFile.OpenReadStream() : null;
         return await CompleteAsync(await _activities.AttachEvidenceAsync(Operation(), activityDataId,
-                new EvidenceUpload(content, evidenceFile?.Length ?? 0, evidenceFile?.FileName ?? string.Empty, evidenceFile?.ContentType ?? string.Empty),
+                new EvidenceUpload(content, evidenceFile?.Length ?? 0, evidenceFile?.FileName ?? string.Empty, evidenceFile?.ContentType ?? string.Empty, evidenceCategory),
                 cancellationToken),
             cancellationToken, stage: Stage);
     }
@@ -772,6 +773,7 @@ public sealed class WorkspaceModel : PageModel
             ReferencedFactors = data.ReferencedFactors;
             SelectableFactors = data.SelectableFactors;
             SelectableFactorTotal = data.SelectableFactorTotal;
+            AllocationPoolOptions = await new WorkspaceQueries(_dbContext).ListAllocationPoolsAsync(ProjectVersionId.Value, cancellationToken);
         }
 
         if (needsUnits)
@@ -794,9 +796,7 @@ public sealed class WorkspaceModel : PageModel
 
         // Final-submit panel (every non-settings section) needs only counts and flags for the selected project.
         var projectId = ProjectVersionId.Value;
-        SavedStageCount = await _dbContext.ActivityData.AsNoTracking()
-            .Where(item => item.InventoryProjectVersionId == projectId && item.RetiredAt == null)
-            .Select(item => item.LifecycleStage).Distinct().CountAsync(cancellationToken);
+        SavedStageCount = await new WorkspaceQueries(_dbContext).CountStagesWithActivitiesAsync(projectId, cancellationToken);
         var projectRuns = _dbContext.CalculationRuns.AsNoTracking().Where(item => item.ProjectVersionId == projectId);
         HasRun = await projectRuns.AnyAsync(cancellationToken);
         if (HasRun && await projectRuns.AnyAsync(

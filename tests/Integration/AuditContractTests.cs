@@ -8,6 +8,11 @@ using Npgsql;
 
 namespace CarbonFootprint.Integration.Tests;
 
+// TRUNCATE needs an ACCESS EXCLUSIVE lock, so it waits behind parallel tests that write audit rows.
+[CollectionDefinition(nameof(AuditContractTests), DisableParallelization = true)]
+public sealed class AuditContractCollection;
+
+[Collection(nameof(AuditContractTests))]
 public sealed class AuditContractTests
 {
     [Theory]

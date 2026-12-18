@@ -48,6 +48,12 @@
                             @if (User.Identity?.IsAuthenticated == true)
                             {
                                 <li class="nav-item">
+                                    <a class="nav-link" asp-area="" asp-page="/Overview" aria-current="@(currentPage == "/Overview" ? "page" : null)">專案總覽</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link" asp-area="" asp-page="/FactorCatalogue" aria-current="@(currentPage == "/FactorCatalogue" ? "page" : null)">係數目錄</a>
+                                </li>
+                                <li class="nav-item">
                                     <a class="nav-link" asp-area="" asp-page="/Workspace" asp-route-projectVersionId="@Context.Request.Query["projectVersionId"]" aria-current="@(currentPage == "/Workspace" ? "page" : null)">盤查工作區</a>
                                 </li>
                                 <li class="nav-item">

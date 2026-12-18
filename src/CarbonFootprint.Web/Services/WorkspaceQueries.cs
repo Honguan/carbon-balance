@@ -1,7 +1,9 @@
 using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Web.Pages;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
+using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,10 +13,12 @@ public sealed record ProjectPicker(IReadOnlyList<InventoryProjectVersionRecord> 
 
 public sealed record FactorPage(IReadOnlyList<EmissionFactorVersionRecord> Items, int Total, int PageCount, int Page);
 
+public sealed record AllocationPoolOption(Guid Id, string Name, int Version, string Method, decimal Share);
+
 public sealed record StageData(
     IReadOnlyList<ActivityDataRecord> Activities,
     ActivityDataRecord? EditingActivity,
-    IReadOnlyList<EvidenceFileRecord> Evidence,
+    IReadOnlyList<EvidenceIndexRow> Evidence,
     IReadOnlyDictionary<Guid, EmissionFactorVersionRecord> ReferencedFactors,
     IReadOnlyList<EmissionFactorVersionRecord> SelectableFactors,
     int SelectableFactorTotal);
@@ -55,7 +59,8 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
 
     public async Task<FactorPage> ListFactorsAsync(string? search, int page, CancellationToken cancellationToken)
     {
-        var query = db.EmissionFactorVersions.AsNoTracking();
+        // The organization governs its own factors here; global official factors are managed on /FactorCatalogue.
+        var query = db.EmissionFactorVersions.AsNoTracking().Where(item => item.OrganizationId != null);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
@@ -83,20 +88,50 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
             ? await active.FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
             : null;
         var activityIds = activities.Select(item => item.Id).ToArray();
-        var evidence = await db.EvidenceFiles.AsNoTracking()
-            .Where(item => activityIds.Contains(item.ActivityDataId)).OrderByDescending(item => item.CreatedAt).ToArrayAsync(cancellationToken);
+        var evidence = await EvidenceIndex.ReadAsync(db, EvidenceTargetTypes.Activity, activityIds, cancellationToken);
         var factorIds = activities.Select(item => item.FactorVersionId).Distinct().ToArray();
         var referenced = await db.EmissionFactorVersions.AsNoTracking()
             .Where(item => factorIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
+        // Hidden or overridden global factors are not offered, nor pre-global organization copies of a global source record.
         var published = db.EmissionFactorVersions.AsNoTracking()
-            .Where(item => item.PublicationStatus == FactorPublicationStatus.Published.ToString());
+            .Where(item => item.PublicationStatus == FactorPublicationStatus.Published.ToString())
+            .Where(item => item.OrganizationId != null || !db.OrganizationFactorSettings.Any(setting => setting.FactorId == item.FactorId
+                && (setting.Hidden || setting.OverrideFactorId != null)))
+            .Where(item => item.OrganizationId == null || item.SourceType != "government-database" || item.OriginalDocumentSha256 == ""
+                || !db.EmissionFactorVersions.Any(global => global.OrganizationId == null
+                    && global.PublicationStatus == FactorPublicationStatus.Published.ToString()
+                    && global.OriginalDocumentSha256 == item.OriginalDocumentSha256));
         var publishedTotal = await published.CountAsync(cancellationToken);
         var selectable = await published.OrderBy(item => item.Name).ThenBy(item => item.VersionNumber).ThenBy(item => item.Id)
             .Take(MaxSelectableFactors).ToArrayAsync(cancellationToken);
+        var selectableFactorIds = selectable.Select(item => item.FactorId).ToArray();
+        var aliases = await db.OrganizationFactorSettings.AsNoTracking()
+            .Where(setting => selectableFactorIds.Contains(setting.FactorId) && setting.Alias != "")
+            .ToDictionaryAsync(setting => setting.FactorId, setting => setting.Alias, cancellationToken);
+        // Display only: these rows are untracked, so the alias never reaches the global master record.
+        foreach (var item in selectable.Where(item => item.OrganizationId == null && aliases.ContainsKey(item.FactorId)))
+            item.Name = $"{aliases[item.FactorId]}（{item.Name}）";
         return new StageData(activities, editing, evidence, referenced, selectable, publishedTotal);
     }
 
     /// <summary>Latest run with its (capped) lines and warnings, plus the difference against the previous run.</summary>
+    public Task<int> CountStagesWithActivitiesAsync(Guid projectId, CancellationToken cancellationToken) =>
+        db.ActivityData.AsNoTracking().Where(item => item.InventoryProjectVersionId == projectId && item.RetiredAt == null)
+            .Select(item => item.LifecycleStage).Distinct().CountAsync(cancellationToken);
+
+    /// <summary>Approved allocation pools that include the inventory's product, with that product's share.</summary>
+    public async Task<IReadOnlyList<AllocationPoolOption>> ListAllocationPoolsAsync(Guid projectId, CancellationToken cancellationToken)
+    {
+        var productVersionId = await db.InventoryProjectVersions.AsNoTracking()
+            .Where(item => item.Id == projectId).Select(item => item.ProductVersionId).SingleOrDefaultAsync(cancellationToken);
+        return await (from share in db.AllocationPoolShares.AsNoTracking()
+                      join pool in db.AllocationPools.AsNoTracking() on share.AllocationPoolId equals pool.Id
+                      where share.ProductVersionId == productVersionId && pool.Status == "Approved"
+                      orderby pool.Name
+                      select new AllocationPoolOption(pool.Id, pool.Name, pool.VersionNumber, pool.Method, share.Share))
+            .ToArrayAsync(cancellationToken);
+    }
+
     public async Task<CalculationResults> LoadCalculationResultsAsync(Guid projectId, CancellationToken cancellationToken)
     {
         var runs = await db.CalculationRuns.AsNoTracking().Where(item => item.ProjectVersionId == projectId)

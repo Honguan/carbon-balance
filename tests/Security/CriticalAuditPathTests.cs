@@ -34,13 +34,13 @@ public sealed class CriticalAuditPathTests
         // Extracted operations: every one that persists must append its audit before the first save.
         var persisting = new List<string>();
         foreach (var service in new[] { "ActivityDataService", "OrganizationAdministrationService", "ProductCatalogueService", "InventoryProjectService",
-                     "PcrGovernanceService", "FactorGovernanceService" })
+                     "PcrGovernanceService", "FactorGovernanceService", "EvidenceDocumentService", "InventoryWorkflowService", "InventoryWorkflowService.Findings" })
         {
             var serviceSource = File.ReadAllText(Path.Combine(root, $"src/CarbonFootprint.Infrastructure/Governance/{service}.cs"));
             foreach (var operation in serviceSource.Split("public async Task<OperationResult> ")[1..])
             {
                 var name = operation[..operation.IndexOf('(')];
-                var saves = new[] { "db.SaveChangesAsync", "await SaveAsync(" }
+                var saves = new[] { "db.SaveChangesAsync", "await SaveAsync(", "await SaveFindingAsync(" }
                     .Select(marker => operation.IndexOf(marker, StringComparison.Ordinal)).Where(position => position >= 0).ToArray();
                 if (saves.Length == 0) continue;
                 persisting.Add(name);
@@ -49,9 +49,11 @@ public sealed class CriticalAuditPathTests
                 Assert.True(audit >= 0 && audit < saves.Min(), $"{service}.{name}");
             }
         }
-        foreach (var critical in new[] { "SaveAsync", "RetireAsync", "AttachEvidenceAsync", "SaveMailSettingsAsync", "SendTestMailAsync",
+        foreach (var critical in new[] { "SaveAsync", "RetireAsync", "UploadAsync", "LinkAsync", "ReplaceAsync", "UnlinkAsync", "SaveMailSettingsAsync", "SendTestMailAsync",
                      "RevokeInvitationAsync", "RevokeMemberAsync", "CreateFacilityAsync", "CreateProductAsync",
-                     "CreateAsync", "SetStageApplicabilityAsync", "SupersedeAsync", "PublishAsync", "WithdrawAsync" })
+                     "CreateAsync", "SetStageApplicabilityAsync", "SupersedeAsync", "PublishAsync", "WithdrawAsync",
+                     "SubmitAsync", "StartReviewAsync", "ReviewAsync", "AddFindingAsync", "RespondToFindingAsync", "CloseFindingAsync",
+                     "RequestVerificationAsync", "StartVerificationAsync", "ConcludeVerificationAsync", "ExpireAsync", "RevokeAsync" })
             Assert.Contains(critical, persisting);
     }
 

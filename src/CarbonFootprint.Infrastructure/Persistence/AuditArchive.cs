@@ -1,5 +1,6 @@
 using System.Data;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CarbonFootprint.Domain.Modules.Calculations;
@@ -7,9 +8,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CarbonFootprint.Infrastructure.Persistence;
 
-public sealed record AuditArchiveArtifact(byte[] Bytes, string AuditJsonSha256, DateTimeOffset? CutoffTimestamp, Guid? CutoffId);
+/// <param name="ArchiveSha256">SHA-256 of hashes.sha256, which lists the SHA-256 of every other file in the archive.</param>
+public sealed record AuditArchiveArtifact(
+    byte[] Bytes, string AuditJsonSha256, DateTimeOffset? CutoffTimestamp, Guid? CutoffId, string ArchiveSha256);
 
-/// <summary>Bounded verification artifact for an existing run; does not implement governance approval or certification.</summary>
+/// <summary>
+/// Verification archive for an existing run (see docs/architecture/verification-archive.md): run-derived inputs and results,
+/// cutoff-bounded audit events, review records and a hash list. It records evidence for verifiers; it is not a certification.
+/// </summary>
 public sealed class AuditArchive(CarbonFootprintDbContext db, IOrganizationScope organizationScope)
 {
     public async Task<AuditArchiveArtifact?> BuildAsync(Guid runId, CancellationToken cancellationToken,
@@ -72,16 +78,25 @@ public sealed class AuditArchive(CarbonFootprintDbContext db, IOrganizationScope
             ["pcrReference"] = "unknown: existing canonical manifest contains a PCR label but no immutable PCR resource ID; no current project inference"
         });
         var auditHash = AuditWriter.Sha256(auditJson);
+        var files = new List<(string Name, byte[] Content)>
+        {
+            ("audit.json", Utf8(auditJson)),
+            ("audit.sha256", Utf8(auditHash + "  audit.json\n")),
+            ("canonical-input-manifest.json", Utf8(run.CanonicalInputManifest)),
+            ("canonical-input-manifest.sha256", Utf8(run.InputSha256 + "  canonical-input-manifest.json\n"))
+        };
+        files.AddRange(await VerificationArchiveContent.BuildAsync(db, run, lines, cutoffTimestamp, cutoffId, cancellationToken));
+        var hashList = string.Concat(files.OrderBy(file => file.Name, StringComparer.Ordinal)
+            .Select(file => $"{Convert.ToHexStringLower(SHA256.HashData(file.Content))}  {file.Name}\n"));
+        var hashBytes = Utf8(hashList);
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
-            WriteEntry(zip, "audit.json", auditJson);
-            WriteEntry(zip, "audit.sha256", auditHash + "  audit.json\n");
-            WriteEntry(zip, "canonical-input-manifest.json", run.CanonicalInputManifest);
-            WriteEntry(zip, "canonical-input-manifest.sha256", run.InputSha256 + "  canonical-input-manifest.json\n");
+            foreach (var (name, content) in files.Append(("hashes.sha256", hashBytes)).OrderBy(file => file.Item1, StringComparer.Ordinal))
+                WriteEntry(zip, name, content);
         }
         await transaction.CommitAsync(cancellationToken);
-        return new AuditArchiveArtifact(buffer.ToArray(), auditHash, cutoffTimestamp, cutoffId);
+        return new AuditArchiveArtifact(buffer.ToArray(), auditHash, cutoffTimestamp, cutoffId, Convert.ToHexStringLower(SHA256.HashData(hashBytes)));
     }
 
     private static object? ReadMetadata(string json)
@@ -101,11 +116,13 @@ public sealed class AuditArchive(CarbonFootprintDbContext db, IOrganizationScope
         };
     }
 
-    private static void WriteEntry(ZipArchive zip, string name, string content)
+    private static byte[] Utf8(string text) => new UTF8Encoding(false).GetBytes(text);
+
+    private static void WriteEntry(ZipArchive zip, string name, byte[] content)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
         entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
-        writer.Write(content);
+        using var stream = entry.Open();
+        stream.Write(content);
     }
 }

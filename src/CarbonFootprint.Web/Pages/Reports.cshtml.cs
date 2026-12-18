@@ -2,9 +2,11 @@ using static CarbonFootprint.Application.Exports.SpreadsheetCsv;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Domain.Modules.Organizations;
+using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Persistence;
 using CarbonFootprint.Web.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -139,24 +141,28 @@ public sealed class ReportsModel : PageModel
             return RunExportValidation.ConflictResult();
         }
         var references = CanonicalManifest.ReadEvidenceReferences(run.CanonicalInputManifest, run.InputSha256);
-        var activityIds = references.Keys.ToArray();
-        var evidenceFiles = await _dbContext.EvidenceFiles.AsNoTracking()
-            .Where(item => activityIds.Contains(item.ActivityDataId))
-            .OrderBy(item => item.ActivityDataId)
-            .ToArrayAsync(cancellationToken);
-        var builder = new StringBuilder("run_id,activity_id,file_name,content_type,size_bytes,sha256,scan_status,object_key\r\n");
-        foreach (var evidence in evidenceFiles.Where(item =>
-            string.Equals(references[item.ActivityDataId], item.Sha256, StringComparison.OrdinalIgnoreCase)))
+        var evidenceFiles = await EvidenceIndex.ReadAsync(_dbContext, EvidenceTargetTypes.Activity, references.Keys.ToArray(), cancellationToken,
+            run.CreatedAt, references);
+        var builder = new StringBuilder(
+            "run_id,activity_id,file_name,content_type,size_bytes,sha256,scan_status,object_key,document_id,document_version_id,version,category,scan_engine,retention_locked_at,matches_snapshot\r\n");
+        foreach (var evidence in evidenceFiles)
         {
             builder.AppendLine(string.Join(",",
                 Encode(run.Id),
-                Encode(evidence.ActivityDataId),
+                Encode(evidence.TargetId),
                 Encode(evidence.OriginalFileName),
                 Encode(evidence.ContentType),
                 Encode(evidence.SizeBytes),
                 Encode(evidence.Sha256),
                 Encode(evidence.ScanStatus),
-                Encode(evidence.ObjectKey)));
+                Encode(evidence.ObjectKey),
+                Encode(evidence.DocumentId),
+                Encode(evidence.DocumentVersionId),
+                Encode(evidence.VersionNumber),
+                Encode(evidence.Category),
+                Encode($"{evidence.ScanEngine} {evidence.ScanEngineVersion}".Trim()),
+                Encode(evidence.RetentionLockedAt?.ToString("O")),
+                Encode(evidence.MatchesReference == true)));
         }
 
         await AddExportAuditAsync("report.evidence-index-exported", run.Id, cancellationToken);
@@ -220,9 +226,12 @@ public sealed class ReportsModel : PageModel
                 new Dictionary<string, object?>
                 {
                     ["auditArtifactSha256"] = artifact.AuditJsonSha256,
+                    ["archiveSha256"] = artifact.ArchiveSha256,
+                    ["archiveSchemaVersion"] = "verification-archive-v2",
                     ["cutoffTimestamp"] = artifact.CutoffTimestamp,
                     ["cutoffId"] = artifact.CutoffId
                 });
+            Response.Headers["X-Archive-Sha256"] = artifact.ArchiveSha256;
             return File(artifact.Bytes, "application/zip", $"verification-{runId:N}.zip");
         }
         catch (InvalidOperationException) { return RunExportValidation.ConflictResult(); }

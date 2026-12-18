@@ -160,6 +160,7 @@
                             <span>資料集版本：@factor.SourceDatasetVersion・來源：@factor.SourceName・地理範圍：@geography・來源參照：@factor.SourceReference</span>
                             <span>適用範圍：@factor.Applicability</span>
                         </details>
+                        <a class="btn btn-sm btn-link" asp-page="/Evidence" asp-route-targetType="Factor" asp-route-targetId="@factor.Id">來源文件</a>
                         @if (factor.PublicationStatus == FactorPublicationStatus.Draft.ToString())
                         {
                             <form class="d-inline" method="post" asp-page="/Workspace" asp-page-handler="ReviewFactor" preserve-input-for="ReviewFactor-@factor.Id" asp-route-section="factors" asp-route-projectVersionId="@Model.ProjectVersionId">

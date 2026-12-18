@@ -53,7 +53,15 @@ public sealed record ActivityDataSnapshot(
     string DataSourceType = "",
     string DataProvider = "",
     string CollectionMethod = "",
-    string SourceReference = "");
+    string SourceReference = "",
+    AllocationPoolTrace? AllocationPool = null,
+    Transport.TransportLeg? TransportLeg = null,
+    Quality.DataQualityAssessment? QualityAssessment = null);
+
+/// <summary>Allocation pool share an activity's allocation factor came from; null for a directly entered factor.</summary>
+/// <param name="IsCurrent">False once the pool has been superseded; not part of the canonical manifest.</param>
+public sealed record AllocationPoolTrace(
+    Guid PoolId, int PoolVersion, string Method, string BasisUnitCode, decimal BasisValue, decimal TotalBasis, decimal Share, bool IsCurrent = true);
 
 public sealed record InventoryProjectSnapshot(
     Guid OrganizationId,

@@ -1,0 +1,63 @@
+@page
+@model CarbonFootprint.Web.Pages.TransportChainsModel
+@{
+    ViewData["Title"] = "多段運輸鏈";
+    string ModeName(CarbonFootprint.Domain.Modules.Transport.TransportMode mode) => mode switch
+    {
+        CarbonFootprint.Domain.Modules.Transport.TransportMode.Road => "公路",
+        CarbonFootprint.Domain.Modules.Transport.TransportMode.Rail => "鐵路",
+        CarbonFootprint.Domain.Modules.Transport.TransportMode.Sea => "海運",
+        CarbonFootprint.Domain.Modules.Transport.TransportMode.Air => "空運",
+        CarbonFootprint.Domain.Modules.Transport.TransportMode.InlandWaterway => "內河",
+        CarbonFootprint.Domain.Modules.Transport.TransportMode.Pipeline => "管線",
+        _ => "自訂"
+    };
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">生命週期盤查 / 運輸</p>
+    <h1>多段運輸鏈</h1>
+    <p>每一段是一筆運輸活動（距離 × 重量 ÷ 1000 × 係數 × 分配）。以下依目前草稿資料試算；正式結果以計算版本為準。裝載率、空車回程與冷藏為紀錄用假設，須已反映在係數中。</p>
+    <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-projectVersionId="@Model.ProjectVersionId">返回生命週期盤查</a>
+</header>
+
+@if (Model.UnchainedTransportActivities > 0)
+{
+    <p class="workspace-help">另有 @Model.UnchainedTransportActivities 筆運輸活動未指定運輸鏈。</p>
+}
+@if (Model.Chains.Count == 0)
+{
+    <p class="workspace-empty" id="no-chains">尚無運輸鏈。在運輸活動中填寫「運輸鏈名稱」與「第幾段」即可建立。</p>
+}
+@foreach (var chain in Model.Chains)
+{
+    <section class="card mb-3" data-chain="@chain.Name">
+        <div class="card-body">
+            <h2 class="h5">@chain.Name（@chain.Legs.Count 段，合計 @chain.Total.ToString("0.######") kgCO2e）</h2>
+            @if (chain.MissingSequences.Count > 0)
+            {
+                <p class="text-danger" data-missing-legs="@string.Join(',', chain.MissingSequences)">缺少第 @string.Join("、", chain.MissingSequences) 段。</p>
+            }
+            <table class="table table-sm">
+                <thead>
+                    <tr><th scope="col">段</th><th scope="col">起訖</th><th scope="col">方式／等級／燃料</th><th scope="col">距離來源</th><th scope="col">假設</th><th scope="col">tonne-km</th><th scope="col">係數</th><th scope="col">排放（kgCO2e）</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var leg in chain.Legs)
+                    {
+                        <tr data-leg="@leg.Leg.Sequence">
+                            <td>@leg.Leg.Sequence</td>
+                            <td>@leg.Leg.Origin → @leg.Leg.Destination@(leg.Leg.Transshipment is null ? "" : $"（轉運：{leg.Leg.Transshipment}）")</td>
+                            <td>@ModeName(leg.Leg.Mode)@(leg.Leg.CustomModeDescription is null ? "" : $"：{leg.Leg.CustomModeDescription}")／@leg.Leg.VehicleClass／@leg.Leg.FuelType</td>
+                            <td>@leg.Leg.DistanceSource</td>
+                            <td>裝載率 @(leg.Leg.LoadFactor?.ToString() ?? "未填")｜空回 @(leg.Leg.EmptyReturnRatio?.ToString() ?? "未填")@(leg.Leg.Refrigerated ? "｜冷藏" : "")</td>
+                            <td>@leg.Activity.CanonicalValue</td>
+                            <td>@leg.FactorName（@leg.FactorValue）</td>
+                            <td>@leg.Emissions.ToString("0.######")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}

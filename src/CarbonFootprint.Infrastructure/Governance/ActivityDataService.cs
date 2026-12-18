@@ -6,14 +6,15 @@ using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Organizations;
 using CarbonFootprint.Domain.Modules.Units;
-using CarbonFootprint.Infrastructure.Evidence;
+using CarbonFootprint.Domain.Modules.Evidence;
+using CarbonFootprint.Domain.Modules.Transport;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace CarbonFootprint.Infrastructure.Governance;
 
 public sealed class ActivityDataService(
-    CarbonFootprintDbContext db, IOperationAuthorizer authorizer, IOrganizationScope scope, EvidenceStorageService evidenceStorage) : IActivityData
+    CarbonFootprintDbContext db, IOperationAuthorizer authorizer, IOrganizationScope scope, IEvidenceDocuments evidence) : IActivityData
 {
     private const string ActivityResource = "ActivityDataVersion";
     private Guid OrganizationId => scope.OrganizationId ?? throw new InvalidOperationException("缺少目前組織範圍。");
@@ -38,10 +39,20 @@ public sealed class ActivityDataService(
         var project = await db.InventoryProjectVersions.SingleOrDefaultAsync(
             item => item.Id == input.InventoryProjectVersionId && item.OrganizationId == organizationId, cancellationToken);
         var factor = await db.EmissionFactorVersions.SingleOrDefaultAsync(
-            item => item.Id == input.FactorVersionId && item.OrganizationId == organizationId
+            item => item.Id == input.FactorVersionId && (item.OrganizationId == organizationId || item.OrganizationId == null)
                 && item.PublicationStatus == FactorPublicationStatus.Published.ToString(),
             cancellationToken);
         if (project is null || factor is null) return Invalid("所選盤查版本或排放係數不存在於目前組織。");
+        if (factor.OrganizationId is null && existing?.FactorVersionId != factor.Id
+            && await db.OrganizationFactorSettings.SingleOrDefaultAsync(item => item.FactorId == factor.FactorId, cancellationToken) is { } setting)
+        {
+            // Settings govern new selections; an activity keeping its current factor stays editable.
+            if (setting.Hidden) return Invalid("此全域係數已被組織隱藏，不可用於新活動。");
+            if (setting.OverrideFactorId is not null) return Invalid("此全域係數已由組織覆寫係數取代，請改選覆寫係數。");
+            var allowed = setting.AllowedActivityKinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (allowed.Length > 0 && !allowed.Contains(input.ActivityKind.ToString(), StringComparer.Ordinal))
+                return Invalid("此全域係數已被組織限制，不適用於此活動類型。");
+        }
         if (!AllowsEditing(project)) return Invalid("盤查已送審或核准，不可再新增活動資料。");
 
         var stageDeclaration = await db.LifecycleStageDeclarations.SingleOrDefaultAsync(
@@ -54,6 +65,36 @@ public sealed class ActivityDataService(
             Enum.Parse<FactorPublicationStatus>(factor.PublicationStatus), factor.SourceDatasetVersion, factor.LicenseCode,
             Enum.Parse<FactorReviewStatus>(factor.ReviewStatus), factor.Applicability);
         if (!factorVersion.IsSelectableOn(project.PeriodEnd)) return Invalid("係數版本未發布、已撤回或不在盤查期間有效範圍。");
+
+        if (input.AllocationPoolId is { } poolId)
+        {
+            var pool = await db.AllocationPools.AsNoTracking().SingleOrDefaultAsync(
+                item => item.Id == poolId && item.Status == Domain.Modules.Allocation.AllocationPoolStatus.Approved.ToString(), cancellationToken);
+            var share = pool is null ? null : await db.AllocationPoolShares.AsNoTracking().SingleOrDefaultAsync(
+                item => item.AllocationPoolId == pool.Id && item.ProductVersionId == project.ProductVersionId, cancellationToken);
+            if (share is null) return Invalid("所選分配池未核准、已被取代或不包含此盤查的產品。");
+            input = input with { AllocationFactor = share.Share };
+        }
+
+        if (input.QualityAssessment is { IsEmpty: true }) input = input with { QualityAssessment = null };
+        if (input.QualityAssessment is { } quality && quality.Validate() is { Count: > 0 } qualityErrors)
+            return OperationResult.Invalid("activity", qualityErrors);
+        if (input.TransportLeg is { IsEmpty: true }) input = input with { TransportLeg = null };
+        if (input.TransportLeg is { } leg)
+        {
+            if (!ActivityAmountFormula.IsTransport(input.ActivityKind)) return Invalid("只有運輸活動可以設定運輸路段。");
+            var legErrors = leg.Validate();
+            if (legErrors.Count > 0) return OperationResult.Invalid("activity", legErrors);
+            leg = leg.Normalize();
+            var chainLegs = await db.ActivityData.AsNoTracking()
+                .Where(item => item.InventoryProjectVersionId == project.Id && item.RetiredAt == null && item.TransportLegJson != null
+                    && item.Id != supersedesActivityId)
+                .Select(item => item.TransportLegJson!).ToArrayAsync(cancellationToken);
+            if (chainLegs.Select(json => JsonSerializer.Deserialize<TransportLeg>(json)!)
+                .Any(item => item.ChainName == leg.ChainName && item.Sequence == leg.Sequence))
+                return Invalid($"運輸鏈「{leg.ChainName}」已有第 {leg.Sequence} 段。");
+            input = input with { TransportLeg = leg };
+        }
 
         var hasName = TryResolveControlledValue(input.ActivityName, input.ActivityNameOther, out var name);
         var hasEquipment = TryResolveOptionalControlledValue(input.EquipmentCategory, input.EquipmentCategoryOther, out var equipment);
@@ -125,6 +166,9 @@ public sealed class ActivityDataService(
                 PeriodEnd = project.PeriodEnd,
                 FactorVersionId = factor.Id,
                 AllocationFactor = input.AllocationFactor.Value,
+                AllocationPoolId = input.AllocationPoolId,
+                TransportLegJson = input.TransportLeg is null ? null : JsonSerializer.Serialize(input.TransportLeg),
+                QualityAssessmentJson = input.QualityAssessment is null ? null : JsonSerializer.Serialize(input.QualityAssessment),
                 IsEstimated = input.IsEstimated,
                 EstimationReason = input.EstimationReason?.Trim() ?? string.Empty,
                 DataQuality = input.DataQuality!.Trim(),
@@ -168,46 +212,9 @@ public sealed class ActivityDataService(
         return OperationResult.Success("活動已從目前盤查移除；歷史資料與佐證仍保留。", project.Id);
     }
 
-    public async Task<OperationResult> AttachEvidenceAsync(
-        OperationContext context, Guid activityId, EvidenceUpload upload, CancellationToken cancellationToken)
-    {
-        if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false)) return OperationResult.Forbidden;
-        var activity = await db.ActivityData.SingleOrDefaultAsync(item => item.Id == activityId && item.RetiredAt == null, cancellationToken);
-        if (activity is null) return OperationResult.NotFound;
-        var project = await db.InventoryProjectVersions.SingleAsync(item => item.Id == activity.InventoryProjectVersionId, cancellationToken);
-        if (!AllowsEditing(project)) return OperationResult.Invalid("evidence", "盤查已送審或核准，不可再變更佐證檔案。");
-        if (upload.Content is null || upload.Length <= 0) return OperationResult.Invalid("evidence", "請選擇非空白佐證檔案。");
-        if (await db.EvidenceFiles.AnyAsync(item => item.ActivityDataId == activity.Id, cancellationToken))
-        {
-            return OperationResult.Invalid("evidence", "每筆活動僅允許一份佐證檔案；請建立活動資料新版本以更換。");
-        }
-
-        try
-        {
-            var stored = await evidenceStorage.StoreAsync(OrganizationId, upload.Content, upload.FileName, upload.ContentType, cancellationToken);
-            db.EvidenceFiles.Add(new EvidenceFileRecord
-            {
-                Id = stored.Id,
-                OrganizationId = OrganizationId,
-                ActivityDataId = activity.Id,
-                ObjectKey = stored.ObjectKey,
-                OriginalFileName = stored.OriginalFileName,
-                ContentType = stored.ContentType,
-                SizeBytes = stored.SizeBytes,
-                Sha256 = stored.Sha256,
-                ScanStatus = stored.ScanStatus.ToString(),
-                CreatedAt = DateTimeOffset.UtcNow
-            });
-            activity.EvidenceSha256 = stored.Sha256;
-            OperationAudit.AppendTracked(db, context, OrganizationId, "evidence.uploaded", "EvidenceFile", stored.Id);
-            await db.SaveChangesAsync(cancellationToken);
-            return OperationResult.Success("佐證檔案已通過惡意程式掃描、寫入物件儲存並綁定活動。", activity.InventoryProjectVersionId);
-        }
-        catch (EvidenceUploadException exception)
-        {
-            return OperationResult.Invalid("evidence", $"佐證檔案未保存：{exception.Message}");
-        }
-    }
+    public Task<OperationResult> AttachEvidenceAsync(
+        OperationContext context, Guid activityId, EvidenceUpload upload, CancellationToken cancellationToken) =>
+        evidence.UploadAsync(context, EvidenceTargetTypes.Activity, activityId, upload, cancellationToken);
 
     private static OperationResult Invalid(string message) => OperationResult.Invalid("activity", message);
 

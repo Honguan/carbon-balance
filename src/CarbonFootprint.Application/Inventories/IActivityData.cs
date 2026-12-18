@@ -3,7 +3,8 @@ using CarbonFootprint.Domain.Modules.Inventories;
 
 namespace CarbonFootprint.Application.Inventories;
 
-/// <summary>One activity data entry as submitted; "__other__" selections carry their free-text value in the matching *Other field.</summary>
+/// <summary>One activity data entry as submitted; "__other__" selections carry their free-text value in the matching *Other field.
+/// With <c>AllocationPoolId</c> the allocation factor is the pool share of the inventory's product, not the submitted value.</summary>
 public sealed record ActivityInput(
     Guid InventoryProjectVersionId,
     LifecycleStage LifecycleStage,
@@ -32,10 +33,38 @@ public sealed record ActivityInput(
     decimal? AllocationFactor,
     bool IsEstimated,
     string? EstimationReason,
-    string? DataQuality);
+    string? DataQuality,
+    Guid? AllocationPoolId = null,
+    CarbonFootprint.Domain.Modules.Transport.TransportLeg? TransportLeg = null,
+    CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment? QualityAssessment = null);
 
-/// <summary>An uploaded evidence file; <see cref="Content"/> is null when nothing was chosen.</summary>
-public sealed record EvidenceUpload(Stream? Content, long Length, string FileName, string ContentType);
+/// <summary>An uploaded evidence file; <see cref="Content"/> is null when nothing was chosen. Category is a controlled evidence category code.</summary>
+public sealed record EvidenceUpload(
+    Stream? Content, long Length, string FileName, string ContentType,
+    string? Category = null, DateOnly? CoverageStart = null, DateOnly? CoverageEnd = null);
+
+/// <summary>An opened evidence file for download; the caller disposes <see cref="Content"/>.</summary>
+public sealed record EvidenceDownload(Stream Content, string FileName, string ContentType);
+
+/// <summary>
+/// Versioned evidence documents and their links to activities and factors. Bytes are immutable: a replacement is a new
+/// version, links are removed by marking them, and every change and download is audited.
+/// </summary>
+public interface IEvidenceDocuments
+{
+    Task<OperationResult> UploadAsync(OperationContext context, string targetType, Guid targetId, EvidenceUpload upload, CancellationToken cancellationToken);
+
+    /// <summary>Links an existing document version to another record without storing its bytes again.</summary>
+    Task<OperationResult> LinkAsync(OperationContext context, string targetType, Guid targetId, Guid documentVersionId, CancellationToken cancellationToken);
+
+    /// <summary>Uploads a new version of the linked document and moves this one link to it; other links keep their version.</summary>
+    Task<OperationResult> ReplaceAsync(OperationContext context, Guid linkId, EvidenceUpload upload, CancellationToken cancellationToken);
+
+    Task<OperationResult> UnlinkAsync(OperationContext context, Guid linkId, CancellationToken cancellationToken);
+
+    /// <summary>Opens a version for download and records the access; null when missing or not permitted.</summary>
+    Task<EvidenceDownload?> OpenAsync(OperationContext context, Guid documentVersionId, CancellationToken cancellationToken);
+}
 
 /// <summary>Lifecycle activity data and its evidence. Corrections retire the old version and create a new one; nothing is overwritten.</summary>
 public interface IActivityData

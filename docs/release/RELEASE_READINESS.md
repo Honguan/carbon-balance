@@ -26,14 +26,14 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 |---|---|---|
 | [#21](https://github.com/Honguan/carbon-balance/issues/21) | 版本化 PCR／法規規則 | CLOSED（PR #81 尚未合併）；候選須重跑 PCR 選用／驗證／影響分析 E2E，且 PCR 內容仍須領域證據 |
 | [#22](https://github.com/Honguan/carbon-balance/issues/22) | readiness／送審閘門 | CLOSED（PR #81 尚未合併）；候選須重跑阻擋／確認／成功送審 E2E，資料年限與估算比例預設待 DEC-007 |
-| [#23](https://github.com/Honguan/carbon-balance/issues/23) | 品質／不確定性 | OPEN；須獨立參考案例及方法來源 |
-| [#24](https://github.com/Honguan/carbon-balance/issues/24) | 共同資源／allocation | OPEN；須分子分母／共產品守恆 reference cases |
-| [#25](https://github.com/Honguan/carbon-balance/issues/25) | 受控活動／公式 | OPEN；須白名單／資源限額／版本與 reference cases |
-| [#26](https://github.com/Honguan/carbon-balance/issues/26) | 多段運輸 | OPEN；須有序路段／單位／來源與獨立手算 |
-| [#27](https://github.com/Honguan/carbon-balance/issues/27) | 全球官方係數主目錄 | OPEN；須來源批次／租戶啟用與覆寫隔離 |
-| [#28](https://github.com/Honguan/carbon-balance/issues/28) | 多文件證據鏈／hash | OPEN；須完整性、保留與權限負向驗收 |
-| [#29](https://github.com/Honguan/carbon-balance/issues/29) | 查驗工作流 | OPEN；須職責分離、MFA、狀態機及外部接受紀錄 |
-| [#30](https://github.com/Honguan/carbon-balance/issues/30) | 查驗封存包／影響分析 | OPEN；須逐檔 hash、replay、變更與歷史相容性 |
+| [#23](https://github.com/Honguan/carbon-balance/issues/23) | 品質／不確定性 | 部分實作（待合併）：五面向 1～5 評分與資料類別（規則版本 `dqi-pedigree-mean-v1`）、活動量／係數相對不確定度、區間法結果範圍、不確定度貢獻排序與各類別排放占比；評估凍結於 manifest，`/Quality` 由計算版本重算。評分權重、信賴區間與蒙地卡羅待領域確認，見 docs/architecture/data-quality.md |
+| [#24](https://github.com/Honguan/carbon-balance/issues/24) | 共同資源／allocation | 部分實作（待合併）：`/Allocation` 分配池（質量、能量、經濟、生產時間、設備運轉、面積、直接量測、自訂），比例＝基準值÷總和並守恆檢查，經濟分配須幣別／價格期間／佐證，直接量測與自訂須依據；建立者不可核准、核准後 DB 凍結、新版取代舊版並以 readiness 阻擋引用舊版的活動；活動套用後分配比例與池版本進入 manifest 與封存 allocation-trace。系統擴充、容差值（暫定 1e-12）與匯入套用分配池待領域確認 |
+| [#25](https://github.com/Honguan/carbon-balance/issues/25) | 受控活動／公式 | 部分實作（待合併）：版本化公式目錄取代寫死分支、撤回公式不可用於新資料但可驗算歷史、逐公式自動測試與開發指引 docs/architecture/activity-formulas.md；新活動類別公式待領域確認 |
+| [#26](https://github.com/Honguan/carbon-balance/issues/26) | 多段運輸 | 部分實作（待合併）：運輸活動可標註運輸鏈與第幾段（起訖、方式、等級、燃料、距離來源、裝載率／空回／冷藏、轉運），依方式驗證且同鏈段次唯一；`/TransportChains` 顯示逐段與整鏈排放並標示缺段；路段進入 manifest 與封存 `transport-legs.csv`／工作簿。TTW/WTT/WTW、以燃料量或車公里計算、裝載率／空回調整、路線範本與物流批次匯入待領域確認（ISO 14083） |
+| [#27](https://github.com/Honguan/carbon-balance/issues/27) | 全球官方係數主目錄 | 部分實作（待合併）：官方版本只存一份（organization_id 為空），組織可隱藏、別名、限用活動類型或以本組織已發布係數覆寫，主檔不變；同步以穩定來源鍵比對、版本化變更、撤回已移除紀錄並序列化執行；全域寫入僅限系統範圍；`/FactorCatalogue` 列出受影響盤查。既有組織副本保留不動；來源批次人工核可與其他資料庫接入待領域確認，見 ADR 0014 |
+| [#28](https://github.com/Honguan/carbon-balance/issues/28) | 多文件證據鏈／hash | 已實作（待合併）；保存期限與 PCR／查驗紀錄連結待領域確認與 #29／#30，見 ADR 0012 |
+| [#29](https://github.com/Honguan/carbon-balance/issues/29) | 查驗工作流 | 已實作（待合併）：集中狀態表、職責分離、審查發現、送審週期、外部查驗紀錄、發布／取代／過期／撤銷；通知與排程到期未做，見 ADR 0013 |
+| [#30](https://github.com/Honguan/carbon-balance/issues/30) | 查驗封存包／影響分析 | 已實作（待合併）：v2 封存包（逐檔 hash、封存摘要入稽核、決定性重產）、跨版本比較與熱點、情境試算、變更影響清單，見 docs/architecture/verification-archive.md |
 | [#42](https://github.com/Honguan/carbon-balance/issues/42) | MFA／account recovery | CLOSED；候選 CI 必須重跑真實 TOTP、recovery、stale／password-only 負向案例 |
 | [#43](https://github.com/Honguan/carbon-balance/issues/43) | Administrator bootstrap | CLOSED；候選須單次原子 claim、授權／稽核與 stamp 驗證 |
 | [#44](https://github.com/Honguan/carbon-balance/issues/44) | tenant／organization context | CLOSED；候選須跨租戶／claim race／resource authorization |
@@ -52,8 +52,8 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 | [#57](https://github.com/Honguan/carbon-balance/issues/57) | 獨立 Golden reference suite | OPEN；目前四項合成案例不可作完整領域正確性證明 |
 | [#58](https://github.com/Honguan/carbon-balance/issues/58) | 最小 S3 權限／串流上傳 | 程式已合併（[PR #78](https://github.com/Honguan/carbon-balance/pull/78)，`d7f7908`，PR CI 5/5）；權限矩陣在 SeaweedFS `dev` 快照以本機驗證。尚缺多並行最大檔案的 HTTP 負載測試、完整 compose 實跑與孤立物件清理，Issue 仍 OPEN |
 | [#59](https://github.com/Honguan/carbon-balance/issues/59) | 本發布治理修正 | 進行中；本文件與交叉引用須主線／CI 驗收 |
-| [#60](https://github.com/Honguan/carbon-balance/issues/60) | 版本化 inventory bulk import | OPEN；須 dry-run、逐列錯誤、防重、版本與全部成功／明確失敗 |
-| [#61](https://github.com/Honguan/carbon-balance/issues/61) | 可續接引導工作流程 | OPEN；須 blocker 導覽、resume 與既有完整工作流程回歸 |
+| [#60](https://github.com/Honguan/carbon-balance/issues/60) | 版本化 inventory bulk import | 已實作（待合併）：`activity-import-v1` CSV／XLSX 範本、預檢不寫入、逐列欄位錯誤代碼與錯誤報告、同檔防重、整批交易（任一列失敗全不寫入）、批次與檔案 SHA-256 稽核；與手動輸入共用驗證，1,500 列整合測試 |
+| [#61](https://github.com/Honguan/carbon-balance/issues/61) | 可續接引導工作流程 | 已實作（待合併）：`/Overview` 專案總覽（狀態與所指計算、階段與佐證覆蓋、計算過期、提交前檢查逐項直達處理位置、未結案發現、治理變更影響、依角色與狀態列出下一步及其阻擋原因）、依使用者記住上次專案；E2E 涵蓋 resume。專案層級假設／排除說明尚無編輯 UI |
 | [#69](https://github.com/Honguan/carbon-balance/issues/69) | 受維護容器／儲存服務 | CLOSED；[遷移證據](../runbooks/OBJECT_STORAGE_MIGRATION.md)，候選重掃所有固定 image digests |
 
 PR #31 的 [head `8b22c75`](https://github.com/Honguan/carbon-balance/pull/31) 有歷史測試紀錄，但目前為 Draft、與 main 衝突。其「只剩 production validation／external acceptance」與 95% 文字不作本專案發布判定；須整合最新安全修補、逐 Issue 驗收及獨立案例後才可重評。

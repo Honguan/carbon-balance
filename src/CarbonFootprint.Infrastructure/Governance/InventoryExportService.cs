@@ -3,6 +3,7 @@ using CarbonFootprint.Application.Calculations;
 using CarbonFootprint.Application.Exports;
 using CarbonFootprint.Application.Operations;
 using CarbonFootprint.Application.Readiness;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Organizations;
@@ -57,10 +58,9 @@ public sealed class InventoryExportService(
         var lines = run is null ? [] : await db.CalculationLineItems.AsNoTracking()
             .Where(item => item.CalculationRunId == run.Id)
             .OrderBy(item => item.LifecycleStage).ThenBy(item => item.ActivityId).ToArrayAsync(cancellationToken);
-        var evidenceActivityIds = references.Keys.ToArray();
-        var evidenceFiles = await db.EvidenceFiles.AsNoTracking()
-            .Where(item => evidenceActivityIds.Contains(item.ActivityDataId))
-            .OrderBy(item => item.ActivityDataId).ToArrayAsync(cancellationToken);
+        // A run's evidence is the set linked when it was calculated; without a run it is what is linked now.
+        var evidenceFiles = await EvidenceIndex.ReadAsync(db, EvidenceTargetTypes.Activity, references.Keys.ToArray(), cancellationToken,
+            run?.CreatedAt, references);
         // Readiness reflects current data; the latest submission's acknowledgements and report hash come from the audit trail.
         var submission = await db.AuditEvents.AsNoTracking()
             .Where(item => item.ResourceId == project.Id && item.Action == "inventory.submitted")
@@ -139,10 +139,19 @@ public sealed class InventoryExportService(
         }));
         var evidenceRows = new List<IReadOnlyList<object?>>
         {
-            new object?[] { "活動 ID", "檔案名稱", "SHA-256", "掃描狀態" }
+            new object?[]
+            {
+                "活動 ID", "檔案名稱", "SHA-256", "掃描狀態", "文件 ID", "文件版本 ID", "版本", "類別", "涵蓋起日", "涵蓋迄日",
+                "掃描引擎", "儲存狀態", "保存鎖定時間", "與計算快照一致"
+            }
         };
-        evidenceRows.AddRange(evidenceFiles.Where(item => string.Equals(references[item.ActivityDataId], item.Sha256, StringComparison.OrdinalIgnoreCase))
-            .Select(item => (IReadOnlyList<object?>)new object?[] { item.ActivityDataId, item.OriginalFileName, item.Sha256, item.ScanStatus }));
+        evidenceRows.AddRange(evidenceFiles.Select(item => (IReadOnlyList<object?>)new object?[]
+        {
+            item.TargetId, item.OriginalFileName, item.Sha256, item.ScanStatus, item.DocumentId, item.DocumentVersionId, item.VersionNumber,
+            InventoryDisplayNames.EvidenceCategory(item.Category), item.CoverageStart?.ToString("yyyy-MM-dd"), item.CoverageEnd?.ToString("yyyy-MM-dd"),
+            $"{item.ScanEngine} {item.ScanEngineVersion}".Trim(), item.StorageStatus, item.RetentionLockedAt?.ToString("O"),
+            item.MatchesReference == true ? "是" : "否"
+        }));
         var acknowledgementText = acknowledgements.ToDictionary(item => (item.Code, item.EntityKey), item => item.Justification);
         var readinessRows = new List<IReadOnlyList<object?>>
         {
