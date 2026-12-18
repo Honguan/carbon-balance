@@ -167,7 +167,7 @@
                         @foreach (var finding in Model.Findings)
                         {
                             var open = ReviewFindingCodes.IsOpen(finding.Status);
-                            <tr data-finding-status="@finding.Status">
+                            <tr id="finding-@finding.Id" data-finding-status="@finding.Status">
                                 <td>@(finding.Phase == ReviewFindingCodes.Review ? "審查" : "查驗")（第 @finding.CycleNumber 輪）</td>
                                 <td>@Severity(finding.Severity)</td>
                                 <td>@Category(finding.Category)／@Target(finding.TargetType)</td>

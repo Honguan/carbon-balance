@@ -53,7 +53,7 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 | [#58](https://github.com/Honguan/carbon-balance/issues/58) | 最小 S3 權限／串流上傳 | 程式已合併（[PR #78](https://github.com/Honguan/carbon-balance/pull/78)，`d7f7908`，PR CI 5/5）；權限矩陣在 SeaweedFS `dev` 快照以本機驗證。尚缺多並行最大檔案的 HTTP 負載測試、完整 compose 實跑與孤立物件清理，Issue 仍 OPEN |
 | [#59](https://github.com/Honguan/carbon-balance/issues/59) | 本發布治理修正 | 進行中；本文件與交叉引用須主線／CI 驗收 |
 | [#60](https://github.com/Honguan/carbon-balance/issues/60) | 版本化 inventory bulk import | 已實作（待合併）：`activity-import-v1` CSV／XLSX 範本、預檢不寫入、逐列欄位錯誤代碼與錯誤報告、同檔防重、整批交易（任一列失敗全不寫入）、批次與檔案 SHA-256 稽核；與手動輸入共用驗證，1,500 列整合測試 |
-| [#61](https://github.com/Honguan/carbon-balance/issues/61) | 可續接引導工作流程 | OPEN；須 blocker 導覽、resume 與既有完整工作流程回歸 |
+| [#61](https://github.com/Honguan/carbon-balance/issues/61) | 可續接引導工作流程 | 已實作（待合併）：`/Overview` 專案總覽（狀態與所指計算、階段與佐證覆蓋、計算過期、提交前檢查逐項直達處理位置、未結案發現、治理變更影響、依角色與狀態列出下一步及其阻擋原因）、依使用者記住上次專案；E2E 涵蓋 resume。專案層級假設／排除說明尚無編輯 UI |
 | [#69](https://github.com/Honguan/carbon-balance/issues/69) | 受維護容器／儲存服務 | CLOSED；[遷移證據](../runbooks/OBJECT_STORAGE_MIGRATION.md)，候選重掃所有固定 image digests |
 
 PR #31 的 [head `8b22c75`](https://github.com/Honguan/carbon-balance/pull/31) 有歷史測試紀錄，但目前為 Draft、與 main 衝突。其「只剩 production validation／external acceptance」與 95% 文字不作本專案發布判定；須整合最新安全修補、逐 Issue 驗收及獨立案例後才可重評。

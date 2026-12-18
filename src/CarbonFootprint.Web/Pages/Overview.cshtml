@@ -1,0 +1,137 @@
+@page
+@using CarbonFootprint.Application.Exports
+@using CarbonFootprint.Application.Readiness
+@using CarbonFootprint.Domain.Modules.Inventories
+@model CarbonFootprint.Web.Pages.OverviewModel
+@{
+    ViewData["Title"] = "盤查專案總覽";
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">盤查專案總覽</p>
+    <h1>@(Model.ProjectVersionId is null ? "選擇盤查專案" : $"{Model.ProductName} 盤查第 {Model.Project.VersionNumber} 版")</h1>
+    <form method="get" class="d-flex gap-2 align-items-end">
+        <div>
+            <label class="form-label" for="project-select">盤查版本</label>
+            <select class="form-select" id="project-select" name="projectVersionId">
+                @foreach (var item in Model.Recent)
+                {
+                    <option value="@item.Id" selected="@(item.Id == Model.ProjectVersionId)">@item.Label</option>
+                }
+            </select>
+        </div>
+        <button class="btn btn-outline-primary" type="submit">開啟</button>
+    </form>
+    @if (Model.Resumed && Model.ProjectVersionId is not null)
+    {
+        <p class="workspace-help" id="resume-notice">已接續您上次開啟的盤查版本。</p>
+    }
+</header>
+
+@if (Model.ProjectVersionId is not null)
+{
+    <section class="card mb-3" aria-labelledby="state-heading" id="project-state" data-status="@Model.Status">
+        <div class="card-body">
+            <h2 class="h5" id="state-heading">目前狀態：@InventoryDisplayNames.WorkflowStatus(Model.Status)</h2>
+            <p>
+                盤查期間 @Model.Project.PeriodStart.ToString("yyyy-MM-dd")～@Model.Project.PeriodEnd.ToString("yyyy-MM-dd")｜
+                @(InventoryWorkflow.AllowsEditing(Model.Status) ? "可編輯的草稿：以下檢查以目前資料為準。" : "已鎖定的送審快照：修改請由審查退回或建立新版本。")
+                @if (Model.Project.ValidUntil is { } validUntil) { <span>｜有效期限 @validUntil.ToString("yyyy-MM-dd")</span> }
+            </p>
+            <p id="run-state">
+                @if (Model.LatestRun is { } run)
+                {
+                    <span>最新計算：@run.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")（計算 @run.Id.ToString()[..8]，產品總量 @run.ProductTotal.ToString("0.######") kgCO2e）</span>
+                    @if (Model.RunIssue is not null) { <strong class="text-danger" id="run-stale">｜已過期：@Model.RunIssue</strong> }
+                }
+                else
+                {
+                    <span>尚未計算。</span>
+                }
+            </p>
+        </div>
+    </section>
+
+    <section class="card mb-3" aria-labelledby="actions-heading">
+        <div class="card-body">
+            <h2 class="h5" id="actions-heading">下一步</h2>
+            @if (Model.Actions.Count == 0)
+            {
+                <p class="workspace-empty">您的角色在此狀態沒有可執行的動作。</p>
+            }
+            <ul class="workspace-records" id="next-actions">
+                @foreach (var action in Model.Actions)
+                {
+                    <li data-blocked="@((action.Blocker is not null).ToString().ToLowerInvariant())">
+                        <a asp-page="@action.Page" asp-route-section="@action.Section" asp-route-projectVersionId="@Model.Project.Id">@action.Label</a>
+                        @if (action.RequiresMfa) { <span class="workspace-help">（需 MFA）</span> }
+                        @if (action.Blocker is not null) { <span class="text-danger">｜尚不可執行：@action.Blocker</span> }
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
+
+    <section class="card mb-3" aria-labelledby="stages-heading">
+        <div class="card-body">
+            <h2 class="h5" id="stages-heading">生命週期階段與佐證覆蓋</h2>
+            <table class="table" id="stage-coverage">
+                <thead><tr><th scope="col">階段</th><th scope="col">適用性</th><th scope="col">活動</th><th scope="col">已附佐證</th></tr></thead>
+                <tbody>
+                    @foreach (var stage in Model.Stages)
+                    {
+                        <tr data-stage="@stage.Stage">
+                            <td><a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@CarbonFootprint.Web.Pages.WorkspaceModel.StageSlug(stage.Stage)" asp-route-projectVersionId="@Model.Project.Id">@InventoryDisplayNames.Stage(stage.Stage)</a></td>
+                            <td>@(stage.IsApplicable switch { true => "適用", false => "不適用", null => "未宣告" })</td>
+                            <td>@stage.Activities</td>
+                            <td>@stage.WithEvidence／@stage.Activities</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    @if (Model.Readiness is { } readiness)
+    {
+        <section class="card mb-3" aria-labelledby="blockers-heading">
+            <div class="card-body">
+                <h2 class="h5" id="blockers-heading">提交前檢查（阻擋 @readiness.BlockingCount 項）</h2>
+                @if (readiness.Findings.Count == 0) { <p class="workspace-empty">沒有待處理項目。</p> }
+                <ul class="workspace-records" id="readiness-blockers">
+                    @foreach (var finding in readiness.Findings.OrderBy(item => item.Severity))
+                    {
+                        <li data-readiness-code="@finding.Code">
+                            <strong>[@InventoryDisplayNames.ReadinessSeverity(finding.Severity)]</strong> @finding.Message
+                            <a asp-page="/Workspace" asp-all-route-data="@(new RouteValueDictionary(Model.FindingRoute(finding)).ToDictionary(item => item.Key, item => item.Value?.ToString() ?? string.Empty))">前往處理</a>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </section>
+    }
+
+    <section class="card mb-3" aria-labelledby="findings-heading">
+        <div class="card-body">
+            <h2 class="h5" id="findings-heading">未結案的審查／查驗發現（@Model.OpenFindings.Count）</h2>
+            <ul class="workspace-records" id="open-findings">
+                @foreach (var finding in Model.OpenFindings)
+                {
+                    <li>@finding.Severity｜@finding.Description <a asp-page="/Review" asp-route-projectVersionId="@Model.Project.Id" asp-fragment="finding-@finding.Id">回應</a></li>
+                }
+            </ul>
+        </div>
+    </section>
+
+    <section class="card mb-3" aria-labelledby="impacts-heading">
+        <div class="card-body">
+            <h2 class="h5" id="impacts-heading">治理資料變更影響（@Model.Impacts.Count）</h2>
+            <ul class="workspace-records" id="project-impacts">
+                @foreach (var impact in Model.Impacts)
+                {
+                    <li>@impact.Subject：@impact.Detail <a asp-page="/Compare">比較與影響</a></li>
+                }
+            </ul>
+        </div>
+    </section>
+}
