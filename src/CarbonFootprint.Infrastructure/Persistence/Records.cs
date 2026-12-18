@@ -266,18 +266,52 @@ public sealed class ActivityDataRecord : IOrganizationOwned
     public string? EvidenceSha256 { get; set; }
 }
 
-public sealed class EvidenceFileRecord : IOrganizationOwned
+/// <summary>A logical evidence document; its bytes live in immutable <see cref="EvidenceDocumentVersionRecord"/> rows.</summary>
+public sealed class EvidenceDocumentRecord : IOrganizationOwned
 {
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
-    public Guid ActivityDataId { get; set; }
+    public required string Title { get; set; }
+    public required string Category { get; set; }
+    public DateOnly? CoverageStart { get; set; }
+    public DateOnly? CoverageEnd { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Immutable uploaded bytes. Only <see cref="RetentionLockedAt"/> may be set once, enforced by a database trigger.</summary>
+public sealed class EvidenceDocumentVersionRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid DocumentId { get; set; }
+    public int VersionNumber { get; set; }
     public required string ObjectKey { get; set; }
     public required string OriginalFileName { get; set; }
     public required string ContentType { get; set; }
     public long SizeBytes { get; set; }
     public required string Sha256 { get; set; }
     public required string ScanStatus { get; set; }
+    public string ScanEngine { get; set; } = string.Empty;
+    public string ScanEngineVersion { get; set; } = string.Empty;
+    public string StorageStatus { get; set; } = "Stored";
+    public Guid? UploadedBy { get; set; }
+    public DateTimeOffset UploadedAt { get; set; }
+    public DateTimeOffset? RetentionLockedAt { get; set; }
+}
+
+/// <summary>Links one document version to a record. Links are never deleted; removal sets <see cref="RemovedAt"/>.</summary>
+public sealed class EvidenceLinkRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid DocumentVersionId { get; set; }
+    public required string TargetType { get; set; }
+    public Guid TargetId { get; set; }
+    public Guid? CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public Guid? RemovedBy { get; set; }
+    public DateTimeOffset? RemovedAt { get; set; }
 }
 
 public sealed class CalculationRunRecord : IOrganizationOwned

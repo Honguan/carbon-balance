@@ -1,0 +1,150 @@
+using CarbonFootprint.Application.Inventories;
+using CarbonFootprint.Application.Operations;
+using CarbonFootprint.Domain.Modules.Evidence;
+using CarbonFootprint.Domain.Modules.Factors;
+using CarbonFootprint.Domain.Modules.Inventories;
+using CarbonFootprint.Domain.Modules.Organizations;
+using CarbonFootprint.Infrastructure.Governance;
+using CarbonFootprint.Infrastructure.Identity;
+using CarbonFootprint.Infrastructure.Persistence;
+using CarbonFootprint.Web.Security;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+
+namespace CarbonFootprint.Web.Pages;
+
+/// <summary>Evidence documents of one activity or factor. Reads only; every change goes through <see cref="IEvidenceDocuments"/>.</summary>
+[Authorize]
+public sealed class EvidenceModel(
+    CarbonFootprintDbContext db, IEvidenceDocuments evidence, IAuthorizationService authorization,
+    UserManager<ApplicationUser> users) : PageModel
+{
+    private const int MaxLinkableVersions = 50;
+
+    [BindProperty(SupportsGet = true)]
+    public string TargetType { get; set; } = string.Empty;
+
+    [BindProperty(SupportsGet = true)]
+    public Guid TargetId { get; set; }
+
+    [TempData]
+    public string? StatusMessage { get; set; }
+
+    public string TargetName { get; private set; } = string.Empty;
+
+    public Guid? ProjectVersionId { get; private set; }
+
+    public bool CanEdit { get; private set; }
+
+    public bool CanDownload { get; private set; }
+
+    public IReadOnlyList<EvidenceIndexRow> Links { get; private set; } = [];
+
+    public IReadOnlyList<EvidenceDocumentVersionRecord> Linkable { get; private set; } = [];
+
+    public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken) =>
+        await LoadAsync(cancellationToken) ? Page() : NotFound();
+
+    public async Task<IActionResult> OnPostUploadAsync(
+        IFormFile? evidenceFile, string? evidenceCategory, DateOnly? coverageStart, DateOnly? coverageEnd, CancellationToken cancellationToken)
+    {
+        await using var content = evidenceFile is { Length: > 0 } ? evidenceFile.OpenReadStream() : null;
+        return await CompleteAsync(await evidence.UploadAsync(Operation(), TargetType, TargetId,
+            Upload(evidenceFile, content, evidenceCategory, coverageStart, coverageEnd), cancellationToken), cancellationToken);
+    }
+
+    public async Task<IActionResult> OnPostReplaceAsync(Guid linkId, IFormFile? evidenceFile, CancellationToken cancellationToken)
+    {
+        await using var content = evidenceFile is { Length: > 0 } ? evidenceFile.OpenReadStream() : null;
+        return await CompleteAsync(
+            await evidence.ReplaceAsync(Operation(), linkId, Upload(evidenceFile, content, null, null, null), cancellationToken), cancellationToken);
+    }
+
+    public async Task<IActionResult> OnPostLinkAsync(Guid documentVersionId, CancellationToken cancellationToken) =>
+        await CompleteAsync(await evidence.LinkAsync(Operation(), TargetType, TargetId, documentVersionId, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostUnlinkAsync(Guid linkId, CancellationToken cancellationToken) =>
+        await CompleteAsync(await evidence.UnlinkAsync(Operation(), linkId, cancellationToken), cancellationToken);
+
+    // POST, not GET: each download writes an access record.
+    public async Task<IActionResult> OnPostDownloadAsync(Guid documentVersionId, CancellationToken cancellationToken)
+    {
+        var download = await evidence.OpenAsync(Operation(), documentVersionId, cancellationToken);
+        // Always an attachment with a neutral type, so an uploaded file can never render in the application's origin.
+        return download is null ? NotFound() : File(download.Content, "application/octet-stream", download.FileName);
+    }
+
+    private static EvidenceUpload Upload(IFormFile? file, Stream? content, string? category, DateOnly? coverageStart, DateOnly? coverageEnd) =>
+        new(content, file?.Length ?? 0, file?.FileName ?? string.Empty, file?.ContentType ?? string.Empty, category, coverageStart, coverageEnd);
+
+    private OperationContext Operation() => new(
+        User, Guid.TryParse(users.GetUserId(User), out var actorId) ? actorId : null,
+        HttpContext.TraceIdentifier, AuditWriter.RequestSessionReference(HttpContext));
+
+    private async Task<IActionResult> CompleteAsync(OperationResult result, CancellationToken cancellationToken)
+    {
+        switch (result.Status)
+        {
+            case OperationStatus.Succeeded:
+                StatusMessage = result.Message;
+                return RedirectToPage(new { targetType = TargetType, targetId = TargetId });
+            case OperationStatus.Forbidden:
+                return Forbid();
+            case OperationStatus.NotFound:
+                return NotFound();
+            case OperationStatus.Invalid:
+            case OperationStatus.Conflict:
+                foreach (var detail in result.Details ?? [result.Status == OperationStatus.Conflict ? "此佐證已被其他人變更，請重新載入後再操作。" : result.Message])
+                {
+                    ModelState.AddModelError(result.Key ?? "evidence", detail ?? string.Empty);
+                }
+                return await LoadAsync(cancellationToken) ? Page() : NotFound();
+            default:
+                return BadRequest();
+        }
+    }
+
+    private async Task<bool> LoadAsync(CancellationToken cancellationToken)
+    {
+        if (!await IsAllowedAsync(OrganizationPermission.ViewInventory)) return false;
+        switch (TargetType)
+        {
+            case EvidenceTargetTypes.Activity:
+                var activity = await db.ActivityData.AsNoTracking().SingleOrDefaultAsync(item => item.Id == TargetId, cancellationToken);
+                if (activity is null) return false;
+                var status = await db.InventoryProjectVersions.AsNoTracking().Where(item => item.Id == activity.InventoryProjectVersionId)
+                    .Select(item => item.WorkflowStatus).SingleAsync(cancellationToken);
+                TargetName = activity.Name;
+                ProjectVersionId = activity.InventoryProjectVersionId;
+                CanEdit = activity.RetiredAt is null && InventoryWorkflow.AllowsEditing(Enum.Parse<InventoryWorkflowStatus>(status))
+                    && await IsAllowedAsync(OrganizationPermission.EditInventory);
+                break;
+            case EvidenceTargetTypes.Factor:
+                var factor = await db.EmissionFactorVersions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == TargetId, cancellationToken);
+                if (factor is null) return false;
+                TargetName = factor.Name;
+                CanEdit = factor.PublicationStatus == FactorPublicationStatus.Draft.ToString()
+                    && await IsAllowedAsync(OrganizationPermission.ManageFactors);
+                break;
+            default:
+                return false;
+        }
+
+        CanDownload = (await authorization.AuthorizeAsync(User, resource: null, new MfaEnabledRequirement())).Succeeded;
+        Links = await EvidenceIndex.ReadAsync(db, TargetType, [TargetId], cancellationToken);
+        if (CanEdit)
+        {
+            var linked = Links.Select(item => item.DocumentVersionId).ToArray();
+            Linkable = await db.EvidenceDocumentVersions.AsNoTracking()
+                .Where(item => item.ScanStatus == MalwareScanStatus.Clean.ToString() && !linked.Contains(item.Id))
+                .OrderByDescending(item => item.UploadedAt).Take(MaxLinkableVersions).ToArrayAsync(cancellationToken);
+        }
+        return true;
+    }
+
+    private async Task<bool> IsAllowedAsync(OrganizationPermission permission) =>
+        (await authorization.AuthorizeAsync(User, resource: null, new OrganizationPermissionRequirement(permission))).Succeeded;
+}

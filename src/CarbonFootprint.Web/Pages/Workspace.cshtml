@@ -1015,7 +1015,7 @@ else
                                         <ul class="workspace-records">
                                             @foreach (var activity in stageActivities)
                                             {
-                                                var evidence = Model.EvidenceFiles.SingleOrDefault(item => item.ActivityDataId == activity.Id);
+                                                var activityEvidence = Model.EvidenceFiles.Where(item => item.TargetId == activity.Id).ToArray();
                                                 factorsById.TryGetValue(activity.FactorVersionId, out var activityFactor);
                                                 <li>
                                                     <strong>@activity.Name</strong>
@@ -1041,20 +1041,35 @@ else
                                                         </div>
                                                         <small class="text-muted">停用後不再納入新計算；原始資料、佐證與舊計算保留。</small>
                                                     }
-                                                    @if (evidence is null && Model.CanEditInventory)
+                                                    @if (activityEvidence.Length > 0)
+                                                    {
+                                                        <ul class="evidence-list" data-evidence-count="@activityEvidence.Length">
+                                                            @foreach (var evidence in activityEvidence)
+                                                            {
+                                                                <li>
+                                                                    <span>佐證：@evidence.OriginalFileName／@InventoryDisplayNames.EvidenceCategory(evidence.Category)／第 @evidence.VersionNumber 版／@ScanStatusName(evidence.ScanStatus)</span>
+                                                                    <details class="technical-details"><summary>佐證 SHA-256</summary><code>@evidence.Sha256</code></details>
+                                                                </li>
+                                                            }
+                                                        </ul>
+                                                    }
+                                                    @if (Model.CanEditInventory)
                                                     {
                                                         <form method="post" enctype="multipart/form-data" asp-page-handler="UploadEvidence" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId" preserve-input-for="UploadEvidence-@activity.Id">
                                                             <input type="hidden" name="activityDataId" value="@activity.Id" />
-                                                            <label class="form-label" for="evidence-@activity.Id">佐證檔案</label>
+                                                            <label class="form-label" for="evidence-category-@activity.Id">佐證類別</label>
+                                                            <select class="form-select" id="evidence-category-@activity.Id" name="evidenceCategory" required>
+                                                                @foreach (var category in CarbonFootprint.Domain.Modules.Evidence.EvidenceCategories.All)
+                                                                {
+                                                                    <option value="@category">@InventoryDisplayNames.EvidenceCategory(category)</option>
+                                                                }
+                                                            </select>
+                                                            <label class="form-label" for="evidence-@activity.Id">@(activityEvidence.Length == 0 ? "佐證檔案" : "新增另一份佐證檔案")</label>
                                                             <input class="form-control" type="file" id="evidence-@activity.Id" name="evidenceFile" required />
                                                             <button class="btn btn-sm btn-outline-primary mt-1" type="submit">掃描並上傳</button>
                                                         </form>
                                                     }
-                                                    else if (evidence is not null)
-                                                    {
-                                                        <span>佐證：@evidence.OriginalFileName／@ScanStatusName(evidence.ScanStatus)</span>
-                                                        <details class="technical-details"><summary>佐證 SHA-256</summary><code>@evidence.Sha256</code></details>
-                                                    }
+                                                    <a class="btn btn-sm btn-link" asp-page="/Evidence" asp-route-targetType="Activity" asp-route-targetId="@activity.Id">管理佐證（下載、更換、連結既有文件）</a>
                                                 </li>
                                             }
                                         </ul>

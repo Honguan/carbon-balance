@@ -70,7 +70,7 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
         Assert.Equal(CarbonFootprint.Web.Services.WorkspaceQueries.MaxSelectableFactors, lifecycle.Page.SelectableFactors.Count);
         Assert.True(lifecycle.Page.SelectableFactorTotal > lifecycle.Page.SelectableFactors.Count);
         Assert.True(lifecycle.Page.ReferencedFactors.Count <= ActivitiesPerProject);
-        Assert.All(lifecycle.Page.EvidenceFiles, item => Assert.Contains(item.ActivityDataId, lifecycle.Page.Activities.Select(a => a.Id)));
+        Assert.All(lifecycle.Page.EvidenceFiles, item => Assert.Contains(item.TargetId, lifecycle.Page.Activities.Select(a => a.Id)));
         Assert.Empty(lifecycle.Page.Factors);
 
         var calculation = await LoadAsync(organizationId, reviewerId, "calculation", selected);
@@ -190,19 +190,7 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
                 });
                 if (index % 4 == 0)
                 {
-                    db.EvidenceFiles.Add(new EvidenceFileRecord
-                    {
-                        Id = Guid.NewGuid(),
-                        OrganizationId = organizationId,
-                        ActivityDataId = activityId,
-                        ObjectKey = $"scope/{activityId:N}",
-                        OriginalFileName = "evidence.pdf",
-                        ContentType = "application/pdf",
-                        SizeBytes = 1,
-                        Sha256 = new string('b', 64),
-                        ScanStatus = "Clean",
-                        CreatedAt = DateTimeOffset.UtcNow
-                    });
+                    InventoryServices.AddEvidence(db, organizationId, activityId, new string('b', 64));
                 }
             }
             await db.SaveChangesAsync();

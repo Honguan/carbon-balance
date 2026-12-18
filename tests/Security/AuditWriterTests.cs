@@ -130,11 +130,12 @@ public sealed class AuditWriterTests
     {
         var organizationId = Guid.NewGuid();
         using var db = CreateDb(organizationId);
-        var evidence = new EvidenceFileRecord
+        var evidence = new EvidenceDocumentVersionRecord
         {
             Id = Guid.NewGuid(),
             OrganizationId = organizationId,
-            ActivityDataId = Guid.NewGuid(),
+            DocumentId = Guid.NewGuid(),
+            VersionNumber = 1,
             OriginalFileName = "private-filename",
             ObjectKey = "private-object-key",
             ContentType = "application/pdf",
@@ -142,7 +143,7 @@ public sealed class AuditWriterTests
             Sha256 = new string('a', 64),
             ScanStatus = "Clean"
         };
-        db.EvidenceFiles.Add(evidence);
+        db.EvidenceDocumentVersions.Add(evidence);
         var writer = new AuditWriter(db);
         var first = writer.AppendTracked("evidence.created", db.Entry(evidence), null, "Evidence fixture", "evidence-request");
         evidence.Sha256 = new string('b', 64);

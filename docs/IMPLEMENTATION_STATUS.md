@@ -10,7 +10,7 @@
 | 1 | 骨架與垂直流程已建立；不代表完整產品完成 | .NET 10 modular monolith、PostgreSQL、EF migrations、Docker Compose、合成 Golden Vertical Slice |
 | 2 | 身分／租戶修補已合併；目標版本仍須重驗，SMTP #47 待完成 | Identity、長密語／常見密碼拒絕、recovery、TOTP／recovery code、session、auth throttling、組織與角色治理 |
 | 3 | 部分實作；PCR 規則 #21 已完成（PR #81），全球係數 #27 未整合 | 版本化單位／alias／複合單位、PCR／係數治理、staging 匯入 |
-| 4 | 部分實作；allocation #24、transport #26、evidence #28／#58 待完成 | 五階段活動、適用性、供應商／情境、估算、基本資料品質、Evidence SHA-256／ClamAV／S3 |
+| 4 | 部分實作；allocation #24、transport #26、#58 待完成 | 五階段活動、適用性、供應商／情境、估算、基本資料品質、多文件版本化佐證鏈（SHA-256／ClamAV 版本／S3 去重／保存鎖定，#28） |
 | 5 | 部分實作；品質／不確定性 #23、公式 #25 待完成；#57 工程參考套件 `golden-suite-v1` 已建立，待領域簽核 | decimal、受控換算、基本分配、canonical manifest/hash、不可變 run、lineage/diff |
 | 6 | 部分實作；readiness #22 已完成（PR #81），查驗工作流 #29、封存包 #30、稽核 #54 待完成 | 基本送審／補正／核准、角色限制、CSV、Evidence index、manifest、HTML 報告與 audit |
 | 7 | 係數 staging 已實作；完整 inventory bulk import #60、歷史案例領域對帳待完成 | Legacy raw／staging／validate／conflict、checksum、防重、CLI、映射與差異分類 |

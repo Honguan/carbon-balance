@@ -50,4 +50,19 @@ public static class InventoryDisplayNames
         "JP" => "日本",
         _ => geography
     };
+
+    public static string EvidenceCategory(string code) => code switch
+    {
+        "Invoice" => "發票／收據",
+        "UtilityBill" => "水電燃料帳單",
+        "MeterRecord" => "儀表紀錄",
+        "SupplierDeclaration" => "供應商聲明",
+        "TransportDocument" => "運輸單據",
+        "LaboratoryReport" => "檢驗報告",
+        "CalculationWorkbook" => "計算工作表",
+        "Correspondence" => "往來文件",
+        "FactorSource" => "係數來源文件",
+        "Other" => "其他",
+        _ => code
+    };
 }

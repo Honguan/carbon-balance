@@ -1,5 +1,6 @@
 using CarbonFootprint.Application.Calculations;
 using CarbonFootprint.Application.Readiness;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Standards;
@@ -43,10 +44,9 @@ public sealed class InventoryReadinessService(CarbonFootprintDbContext db, IInve
 
         var snapshot = await snapshotReader.ReadAsync(project.Id, cancellationToken);
         var activityIds = snapshot.Activities.Select(item => item.Id).ToArray();
-        var evidence = await db.EvidenceFiles.AsNoTracking()
-            .Where(item => activityIds.Contains(item.ActivityDataId))
-            .Select(item => new ReadinessEvidence(item.ActivityDataId, item.Sha256, item.ScanStatus))
-            .ToArrayAsync(cancellationToken);
+        var evidence = (await EvidenceIndex.ReadAsync(db, EvidenceTargetTypes.Activity, activityIds, cancellationToken))
+            .Select(item => new ReadinessEvidence(item.TargetId, item.Sha256, item.ScanStatus, item.CoverageStart, item.CoverageEnd))
+            .ToArray();
         var matches = run is not null && CanonicalManifest.Matches(snapshot, run.CanonicalInputManifest, run.InputSha256);
         var issue = run is null
             ? new ReadinessCalculationIssue("RDY-CALC-MISSING", "盤查至少需要一個不可變計算版本才能提交。")

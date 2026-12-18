@@ -84,19 +84,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
                 projects.Add(project);
                 context.InventoryProjectVersions.Add(project);
                 var seededActivityId = Guid.NewGuid();
-                context.EvidenceFiles.Add(new EvidenceFileRecord
-                {
-                    Id = Guid.NewGuid(),
-                    OrganizationId = organizationId,
-                    ActivityDataId = seededActivityId,
-                    ObjectKey = $"test/{seededActivityId:N}",
-                    OriginalFileName = "evidence.pdf",
-                    ContentType = "application/pdf",
-                    SizeBytes = 1,
-                    Sha256 = new string('b', 64),
-                    ScanStatus = "Clean",
-                    CreatedAt = DateTimeOffset.UtcNow
-                });
+                InventoryServices.AddEvidence(context, organizationId, seededActivityId, new string('b', 64));
                 context.ActivityData.Add(new ActivityDataRecord
                 {
                     Id = seededActivityId,
@@ -516,20 +504,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             Assert.Equal(transport.Value, frozenTransport.GetProperty("canonicalValue").GetDecimal());
             Assert.Equal(use.Value, frozenUse.GetProperty("canonicalValue").GetDecimal());
         }
-        var evidence = new EvidenceFileRecord
-        {
-            Id = Guid.NewGuid(),
-            OrganizationId = organizationId,
-            ActivityDataId = activity.Id,
-            ObjectKey = "test-evidence",
-            OriginalFileName = "=later-evidence.pdf",
-            ContentType = "application/pdf",
-            Sha256 = new string('b', 64),
-            ScanStatus = "Clean",
-            SizeBytes = 1,
-            CreatedAt = DateTimeOffset.UtcNow
-        };
-        context.EvidenceFiles.Add(evidence);
+        var evidence = InventoryServices.AddEvidence(context, organizationId, activity.Id, new string('b', 64), "=later-evidence.pdf");
         await context.SaveChangesAsync();
         var reports = new ReportsModel(context, new AllowAuthorization(), new TestOrganizationScope(organizationId))
         {
@@ -636,7 +611,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         var after = Assert.IsType<FileContentResult>(await reports.OnPostEvidenceIndexCsvAsync(run.Id, CancellationToken.None));
         Assert.Contains("later-evidence.pdf", Encoding.UTF8.GetString(after.FileContents), StringComparison.Ordinal);
         Assert.Equal(run.CanonicalInputManifest, (await context.CalculationRuns.SingleAsync(item => item.Id == run.Id)).CanonicalInputManifest);
-        Assert.True(await context.EvidenceFiles.AnyAsync(item => item.Id == evidence.Id));
+        Assert.True(await context.EvidenceDocumentVersions.AnyAsync(item => item.Id == evidence.Id));
         await reports.OnGetAsync(CancellationToken.None);
         Assert.Equal(6, reports.PcrRulesByRunId[run.Id].RoundingDecimalPlaces);
         var excel = Assert.IsType<FileContentResult>(await workspace.OnGetExportExcelAsync(project.Id, CancellationToken.None, run.Id));

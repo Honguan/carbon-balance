@@ -31,7 +31,7 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 | [#25](https://github.com/Honguan/carbon-balance/issues/25) | 受控活動／公式 | OPEN；須白名單／資源限額／版本與 reference cases |
 | [#26](https://github.com/Honguan/carbon-balance/issues/26) | 多段運輸 | OPEN；須有序路段／單位／來源與獨立手算 |
 | [#27](https://github.com/Honguan/carbon-balance/issues/27) | 全球官方係數主目錄 | OPEN；須來源批次／租戶啟用與覆寫隔離 |
-| [#28](https://github.com/Honguan/carbon-balance/issues/28) | 多文件證據鏈／hash | OPEN；須完整性、保留與權限負向驗收 |
+| [#28](https://github.com/Honguan/carbon-balance/issues/28) | 多文件證據鏈／hash | 已實作（待合併）；保存期限與 PCR／查驗紀錄連結待領域確認與 #29／#30，見 ADR 0012 |
 | [#29](https://github.com/Honguan/carbon-balance/issues/29) | 查驗工作流 | OPEN；須職責分離、MFA、狀態機及外部接受紀錄 |
 | [#30](https://github.com/Honguan/carbon-balance/issues/30) | 查驗封存包／影響分析 | OPEN；須逐檔 hash、replay、變更與歷史相容性 |
 | [#42](https://github.com/Honguan/carbon-balance/issues/42) | MFA／account recovery | CLOSED；候選 CI 必須重跑真實 TOTP、recovery、stale／password-only 負向案例 |

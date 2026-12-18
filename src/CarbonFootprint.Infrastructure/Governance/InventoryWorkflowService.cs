@@ -35,6 +35,9 @@ public sealed class InventoryWorkflowService(
 
         project.WorkflowStatus = InventoryWorkflowStatus.Submitted.ToString();
         project.SubmittedAt = DateTimeOffset.UtcNow;
+        var activityIds = await db.ActivityData.Where(item => item.InventoryProjectVersionId == project.Id && item.RetiredAt == null)
+            .Select(item => item.Id).ToArrayAsync(cancellationToken);
+        await EvidenceDocumentService.LockRetentionAsync(db, Domain.Modules.Evidence.EvidenceTargetTypes.Activity, activityIds, cancellationToken);
         OperationAudit.AppendTracked(db, context, OrganizationId, "inventory.submitted", ResourceType, project.Id, metadata: new Dictionary<string, object?>
         {
             ["readinessReportSha256"] = report.Sha256(),

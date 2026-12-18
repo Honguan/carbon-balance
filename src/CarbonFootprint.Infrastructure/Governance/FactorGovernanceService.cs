@@ -1,7 +1,9 @@
 using CarbonFootprint.Application.Governance;
 using CarbonFootprint.Application.Operations;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Organizations;
+using CarbonFootprint.Domain.Modules.Standards;
 using CarbonFootprint.Domain.Modules.Units;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +20,7 @@ public sealed class FactorGovernanceService(
         var (failure, factor) = await BeginAsync(context, factorVersionId, rowVersion, "ReviewFactor", cancellationToken);
         if (failure is not null) return failure;
         if (factor!.PublicationStatus != FactorPublicationStatus.Draft.ToString()) return OperationResult.BadRequest;
+        if (await SourceDocumentProblemAsync(factor, cancellationToken) is { } problem) return OperationResult.Invalid("factor", problem);
 
         factor.ReviewStatus = FactorReviewStatus.Approved.ToString();
         factor.ReviewedAt = DateTimeOffset.UtcNow;
@@ -35,6 +38,8 @@ public sealed class FactorGovernanceService(
         {
             return OperationResult.Invalid("factor", "只有草稿係數版本可發布。");
         }
+        if (await SourceDocumentProblemAsync(factor, cancellationToken) is { } problem) return OperationResult.Invalid("factor", problem);
+        await EvidenceDocumentService.LockRetentionAsync(db, EvidenceTargetTypes.Factor, [factor.Id], cancellationToken);
 
         var publishedPredecessors = await db.EmissionFactorVersions
             .Where(item => item.FactorId == factor.FactorId && item.Id != factor.Id
@@ -188,6 +193,25 @@ public sealed class FactorGovernanceService(
         if (factor is null) return (OperationResult.NotFound, null);
         if (rowVersion != factor.RowVersion) return (await StaleAsync(context, operation, factor.Id, cancellationToken), null);
         return (null, factor);
+    }
+
+    /// <summary>
+    /// A factor needs a server-verified source hash before review or publication. Manually entered factors only get one
+    /// from an uploaded source document; the stored hash must still match the clean documents linked now.
+    /// </summary>
+    private async Task<string?> SourceDocumentProblemAsync(EmissionFactorVersionRecord factor, CancellationToken cancellationToken)
+    {
+        if (!SourceDocumentIntegrity.TryNormalizeSha256(factor.OriginalDocumentSha256, out var recorded))
+            return "係數缺少原始來源文件與伺服器驗證的 SHA-256；請先上傳來源文件。";
+        var linked = await (from link in db.EvidenceLinks.AsNoTracking()
+                            join version in db.EvidenceDocumentVersions.AsNoTracking() on link.DocumentVersionId equals version.Id
+                            where link.TargetType == EvidenceTargetTypes.Factor && link.TargetId == factor.Id && link.RemovedAt == null
+                            select new { version.Sha256, version.ScanStatus }).ToArrayAsync(cancellationToken);
+        if (linked.Length == 0) return null;
+        return linked.All(item => item.ScanStatus == MalwareScanStatus.Clean.ToString())
+               && string.Equals(EvidenceSetDigest.Compute(linked.Select(item => item.Sha256)), recorded, StringComparison.Ordinal)
+            ? null
+            : "係數來源文件未通過掃描，或雜湊與係數記錄不符；請重新上傳來源文件。";
     }
 
     private Guid OrganizationId => scope.OrganizationId ?? throw new InvalidOperationException("缺少目前組織範圍。");

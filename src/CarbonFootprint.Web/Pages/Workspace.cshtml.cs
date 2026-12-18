@@ -183,7 +183,7 @@ public sealed class WorkspaceModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? FactorQuery { get; set; }
 
-    public IReadOnlyList<EvidenceFileRecord> EvidenceFiles { get; private set; } = [];
+    public IReadOnlyList<EvidenceIndexRow> EvidenceFiles { get; private set; } = [];
 
     public IReadOnlyList<UnitRecord> Units { get; private set; } = [];
 
@@ -597,12 +597,12 @@ public sealed class WorkspaceModel : PageModel
 
     public async Task<IActionResult> OnPostUploadEvidenceAsync(
         Guid activityDataId,
-        IFormFile evidenceFile,
+        IFormFile evidenceFile, string? evidenceCategory,
         CancellationToken cancellationToken)
     {
         await using var content = evidenceFile is { Length: > 0 } ? evidenceFile.OpenReadStream() : null;
         return await CompleteAsync(await _activities.AttachEvidenceAsync(Operation(), activityDataId,
-                new EvidenceUpload(content, evidenceFile?.Length ?? 0, evidenceFile?.FileName ?? string.Empty, evidenceFile?.ContentType ?? string.Empty),
+                new EvidenceUpload(content, evidenceFile?.Length ?? 0, evidenceFile?.FileName ?? string.Empty, evidenceFile?.ContentType ?? string.Empty, evidenceCategory),
                 cancellationToken),
             cancellationToken, stage: Stage);
     }

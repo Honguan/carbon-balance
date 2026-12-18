@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Standards;
 
@@ -26,7 +27,8 @@ public sealed record ReadinessFinding(
     string Message,
     string Remediation);
 
-public sealed record ReadinessEvidence(Guid ActivityId, string Sha256, string ScanStatus);
+public sealed record ReadinessEvidence(
+    Guid ActivityId, string Sha256, string ScanStatus, DateOnly? CoverageStart = null, DateOnly? CoverageEnd = null);
 
 /// <summary>Why the latest immutable calculation run cannot back a submission; null issue means it is current.</summary>
 public sealed record ReadinessCalculationIssue(string Code, string Message);
@@ -186,12 +188,18 @@ public static class InventoryReadinessValidator
                 AddActivity("RDY-EVIDENCE-MISSING", ReadinessSeverity.BlockingError,
                     $"活動「{activity.Name}」沒有佐證文件。", "上傳並附上佐證文件。");
             }
-            else if (!evidence.Any(item => item.ScanStatus == "Clean"
-                         && SourceDocumentIntegrity.TryNormalizeSha256(item.Sha256, out var hash)
-                         && string.Equals(hash, activity.EvidenceSha256, StringComparison.OrdinalIgnoreCase)))
+            // Every linked document must be clean, and the set must be the one recorded on (and calculated with) the activity.
+            else if (!evidence.All(item => item.ScanStatus == "Clean" && SourceDocumentIntegrity.TryNormalizeSha256(item.Sha256, out _))
+                     || !string.Equals(EvidenceSetDigest.Compute(evidence.Select(item => item.Sha256)), activity.EvidenceSha256,
+                         StringComparison.OrdinalIgnoreCase))
             {
                 AddActivity("RDY-EVIDENCE-INTEGRITY", ReadinessSeverity.BlockingError,
                     $"活動「{activity.Name}」的佐證未通過掃描或雜湊與活動記錄不符。", "重新上傳佐證，待掃描通過後附上。");
+            }
+            else if (evidence.Any(item => item.CoverageStart > snapshot.PeriodEnd || item.CoverageEnd < snapshot.PeriodStart))
+            {
+                AddActivity("RDY-EVIDENCE-COVERAGE", ReadinessSeverity.Warning,
+                    $"活動「{activity.Name}」有佐證的涵蓋期間與盤查期間不重疊。", "確認佐證適用於本盤查期間，或改附涵蓋期間相符的文件。");
             }
         }
 

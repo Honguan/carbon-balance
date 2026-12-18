@@ -29,6 +29,43 @@ internal static class InventoryServices
     public static IActivityData Activities(CarbonFootprintDbContext db, IAuthorizationService authorization, IOrganizationScope scope) =>
         new ActivityDataService(db, new OperationAuthorizer(authorization), scope, null!);
 
+    /// <summary>Seeds one clean evidence document, its first version and a link to the given record.</summary>
+    public static EvidenceDocumentVersionRecord AddEvidence(
+        CarbonFootprintDbContext db, Guid organizationId, Guid targetId, string sha256, string fileName = "evidence.pdf",
+        string targetType = "Activity", string scanStatus = "Clean")
+    {
+        var now = DateTimeOffset.UtcNow;
+        var document = new EvidenceDocumentRecord { Id = Guid.NewGuid(), OrganizationId = organizationId, Title = fileName, Category = "Other", CreatedAt = now };
+        var version = new EvidenceDocumentVersionRecord
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            DocumentId = document.Id,
+            VersionNumber = 1,
+            ObjectKey = $"test/{Guid.NewGuid():N}",
+            OriginalFileName = fileName,
+            ContentType = "application/pdf",
+            SizeBytes = 1,
+            Sha256 = sha256,
+            ScanStatus = scanStatus,
+            ScanEngine = "ClamAV",
+            ScanEngineVersion = "fixture",
+            UploadedAt = now
+        };
+        db.EvidenceDocuments.Add(document);
+        db.EvidenceDocumentVersions.Add(version);
+        db.EvidenceLinks.Add(new EvidenceLinkRecord
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            DocumentVersionId = version.Id,
+            TargetType = targetType,
+            TargetId = targetId,
+            CreatedAt = now
+        });
+        return version;
+    }
+
     // Invitations are not exercised through page-level tests; pass a real sender only where SMTP handlers run.
     public static IOrganizationAdministration Organization(CarbonFootprintDbContext db, IAuthorizationService authorization,
         IOrganizationScope scope, SmtpEmailSender emailSender, UserManager<ApplicationUser> userManager) =>

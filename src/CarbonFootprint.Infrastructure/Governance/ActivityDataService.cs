@@ -6,14 +6,14 @@ using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Organizations;
 using CarbonFootprint.Domain.Modules.Units;
-using CarbonFootprint.Infrastructure.Evidence;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace CarbonFootprint.Infrastructure.Governance;
 
 public sealed class ActivityDataService(
-    CarbonFootprintDbContext db, IOperationAuthorizer authorizer, IOrganizationScope scope, EvidenceStorageService evidenceStorage) : IActivityData
+    CarbonFootprintDbContext db, IOperationAuthorizer authorizer, IOrganizationScope scope, IEvidenceDocuments evidence) : IActivityData
 {
     private const string ActivityResource = "ActivityDataVersion";
     private Guid OrganizationId => scope.OrganizationId ?? throw new InvalidOperationException("缺少目前組織範圍。");
@@ -168,46 +168,9 @@ public sealed class ActivityDataService(
         return OperationResult.Success("活動已從目前盤查移除；歷史資料與佐證仍保留。", project.Id);
     }
 
-    public async Task<OperationResult> AttachEvidenceAsync(
-        OperationContext context, Guid activityId, EvidenceUpload upload, CancellationToken cancellationToken)
-    {
-        if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false)) return OperationResult.Forbidden;
-        var activity = await db.ActivityData.SingleOrDefaultAsync(item => item.Id == activityId && item.RetiredAt == null, cancellationToken);
-        if (activity is null) return OperationResult.NotFound;
-        var project = await db.InventoryProjectVersions.SingleAsync(item => item.Id == activity.InventoryProjectVersionId, cancellationToken);
-        if (!AllowsEditing(project)) return OperationResult.Invalid("evidence", "盤查已送審或核准，不可再變更佐證檔案。");
-        if (upload.Content is null || upload.Length <= 0) return OperationResult.Invalid("evidence", "請選擇非空白佐證檔案。");
-        if (await db.EvidenceFiles.AnyAsync(item => item.ActivityDataId == activity.Id, cancellationToken))
-        {
-            return OperationResult.Invalid("evidence", "每筆活動僅允許一份佐證檔案；請建立活動資料新版本以更換。");
-        }
-
-        try
-        {
-            var stored = await evidenceStorage.StoreAsync(OrganizationId, upload.Content, upload.FileName, upload.ContentType, cancellationToken);
-            db.EvidenceFiles.Add(new EvidenceFileRecord
-            {
-                Id = stored.Id,
-                OrganizationId = OrganizationId,
-                ActivityDataId = activity.Id,
-                ObjectKey = stored.ObjectKey,
-                OriginalFileName = stored.OriginalFileName,
-                ContentType = stored.ContentType,
-                SizeBytes = stored.SizeBytes,
-                Sha256 = stored.Sha256,
-                ScanStatus = stored.ScanStatus.ToString(),
-                CreatedAt = DateTimeOffset.UtcNow
-            });
-            activity.EvidenceSha256 = stored.Sha256;
-            OperationAudit.AppendTracked(db, context, OrganizationId, "evidence.uploaded", "EvidenceFile", stored.Id);
-            await db.SaveChangesAsync(cancellationToken);
-            return OperationResult.Success("佐證檔案已通過惡意程式掃描、寫入物件儲存並綁定活動。", activity.InventoryProjectVersionId);
-        }
-        catch (EvidenceUploadException exception)
-        {
-            return OperationResult.Invalid("evidence", $"佐證檔案未保存：{exception.Message}");
-        }
-    }
+    public Task<OperationResult> AttachEvidenceAsync(
+        OperationContext context, Guid activityId, EvidenceUpload upload, CancellationToken cancellationToken) =>
+        evidence.UploadAsync(context, EvidenceTargetTypes.Activity, activityId, upload, cancellationToken);
 
     private static OperationResult Invalid(string message) => OperationResult.Invalid("activity", message);
 

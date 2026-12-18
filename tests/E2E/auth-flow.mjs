@@ -648,9 +648,41 @@ try {
     const evidencePath = path.join(artifactsDirectory, "e2e-readiness-evidence.txt");
     await fs.writeFile(evidencePath, "Controlled E2E supplier declaration for readiness.", "utf8");
     await page.goto(`${baseUrl}/Workspace/lifecycle?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
+    await page.locator('select[name="evidenceCategory"]').first().selectOption("SupplierDeclaration");
     await page.locator('input[name="evidenceFile"]').first().setInputFiles(evidencePath);
     await page.getByRole("button", { name: "掃描並上傳" }).first().click();
     await page.getByText("佐證檔案已通過惡意程式掃描").waitFor({ state: "visible" });
+
+    // Evidence chains (#28): a second document on the same activity, a replacement version, and an audited download.
+    const secondEvidencePath = path.join(artifactsDirectory, "e2e-readiness-invoice.txt");
+    await fs.writeFile(secondEvidencePath, "Controlled E2E invoice for readiness.", "utf8");
+    await page.locator('select[name="evidenceCategory"]').first().selectOption("Invoice");
+    await page.locator('input[name="evidenceFile"]').first().setInputFiles(secondEvidencePath);
+    await page.getByRole("button", { name: "掃描並上傳" }).first().click();
+    await page.getByText("佐證檔案已通過惡意程式掃描").waitFor({ state: "visible" });
+    await page.locator('ul.evidence-list[data-evidence-count="2"]').waitFor({ state: "visible" });
+
+    await page.getByRole("link", { name: /管理佐證/ }).first().click();
+    await page.locator("#evidence-links tbody tr").nth(1).waitFor({ state: "visible" });
+    assert(await page.locator("#evidence-links tbody tr").count() === 2, "Evidence page should list both linked documents.");
+    const replacementPath = path.join(artifactsDirectory, "e2e-readiness-invoice-v2.txt");
+    await fs.writeFile(replacementPath, "Controlled E2E invoice for readiness, corrected.", "utf8");
+    const invoiceRow = page.locator("#evidence-links tbody tr", { hasText: "e2e-readiness-invoice.txt" });
+    await invoiceRow.locator('input[name="evidenceFile"]').setInputFiles(replacementPath);
+    await invoiceRow.getByRole("button", { name: "掃描並建立新版本" }).click();
+    await page.getByText("已建立佐證第 2 版").waitFor({ state: "visible" });
+    const replacedRow = page.locator("#evidence-links tbody tr", { hasText: "e2e-readiness-invoice-v2.txt" });
+    await replacedRow.getByText("第 2 版").waitFor({ state: "visible" });
+    const [download] = await Promise.all([page.waitForEvent("download"), replacedRow.getByRole("button", { name: "下載" }).click()]);
+    assert(download.suggestedFilename() === "e2e-readiness-invoice-v2.txt", `Downloaded evidence was named ${download.suggestedFilename()}.`);
+    const evidenceState = await withDatabase(async (client) => (await client.query(
+        `SELECT (SELECT count(*)::int FROM app.evidence_document_versions v JOIN app.evidence_links l ON l.document_version_id = v.id
+                 JOIN app.activity_data_versions a ON a.id = l.target_id WHERE a.inventory_project_version_id = $1) AS links,
+                (SELECT count(*)::int FROM app.evidence_links l JOIN app.activity_data_versions a ON a.id = l.target_id
+                 WHERE a.inventory_project_version_id = $1 AND l.removed_at IS NULL) AS active,
+                (SELECT count(*)::int FROM app.audit_events WHERE action = 'evidence.downloaded') AS downloads`, [readyProjectId])).rows[0]);
+    assert(evidenceState.links === 3 && evidenceState.active === 2, `Evidence links were ${JSON.stringify(evidenceState)}.`);
+    assert(evidenceState.downloads === 1, `Expected one recorded evidence download, found ${evidenceState.downloads}.`);
 
     for (const stageName of ["製造階段", "配送與銷售階段", "使用階段", "廢棄處理階段"]) {
         await page.goto(`${baseUrl}/Workspace/inventory?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
@@ -681,6 +713,11 @@ try {
     assert(submission[0].workflow_status === "Submitted", `Inventory status after submit was ${submission[0].workflow_status}.`);
     const submissionMetadata = typeof submission[0].metadata_json === "string" ? JSON.parse(submission[0].metadata_json) : submission[0].metadata_json;
     assert(/^[0-9a-f]{64}$/.test(submissionMetadata.readinessReportSha256), "Submission audit lacks the readiness report hash.");
+    const unlocked = await withDatabase(async (client) => (await client.query(
+        `SELECT count(*)::int AS n FROM app.evidence_document_versions v JOIN app.evidence_links l ON l.document_version_id = v.id
+         JOIN app.activity_data_versions a ON a.id = l.target_id
+         WHERE a.inventory_project_version_id = $1 AND l.removed_at IS NULL AND v.retention_locked_at IS NULL`, [readyProjectId])).rows[0].n);
+    assert(unlocked === 0, `Submitted evidence must be retention-locked; ${unlocked} version(s) were not.`);
 
     }
 

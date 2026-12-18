@@ -24,7 +24,7 @@ Organization
   │                                  ├─ CalculationStageSummary
   │                                  └─ CalculationWarning
   ├─ Facility / Membership / Invitation
-  └─ EvidenceFile / AuditEvent / LegacyImportBatch（各自保留組織範圍）
+  └─ EvidenceDocument → EvidenceDocumentVersion → EvidenceLink（活動／係數） / AuditEvent / LegacyImportBatch（各自保留組織範圍；見 ADR 0012）
 ```
 
 `InventoryProjectVersion` 綁定產品與 PCR 版本；`ActivityData` 保存階段、種類、原始／標準值、來源、分配比例、情境文字與公式輸入。`CalculationRun` 保存 canonical manifest 及版本／來源雜湊，另有明細與摘要 records；不是每次查詢從可變活動列重算歷史報告。

@@ -31,7 +31,9 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
     public DbSet<UnitRecord> Units => Set<UnitRecord>();
     public DbSet<EmissionFactorVersionRecord> EmissionFactorVersions => Set<EmissionFactorVersionRecord>();
     public DbSet<ActivityDataRecord> ActivityData => Set<ActivityDataRecord>();
-    public DbSet<EvidenceFileRecord> EvidenceFiles => Set<EvidenceFileRecord>();
+    public DbSet<EvidenceDocumentRecord> EvidenceDocuments => Set<EvidenceDocumentRecord>();
+    public DbSet<EvidenceDocumentVersionRecord> EvidenceDocumentVersions => Set<EvidenceDocumentVersionRecord>();
+    public DbSet<EvidenceLinkRecord> EvidenceLinks => Set<EvidenceLinkRecord>();
     public DbSet<CalculationRunRecord> CalculationRuns => Set<CalculationRunRecord>();
     public DbSet<CalculationLineRecord> CalculationLineItems => Set<CalculationLineRecord>();
     public DbSet<CalculationStageSummaryRecord> CalculationStageSummaries => Set<CalculationStageSummaryRecord>();
@@ -292,17 +294,37 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.HasIndex(item => new { item.InventoryProjectVersionId, item.LifecycleStage }).IsUnique();
             entity.HasOne<InventoryProjectVersionRecord>().WithMany().HasForeignKey(item => item.InventoryProjectVersionId).OnDelete(DeleteBehavior.Restrict);
         });
-        builder.Entity<EvidenceFileRecord>(entity =>
+        builder.Entity<EvidenceDocumentRecord>(entity =>
         {
-            entity.ToTable("evidence_files");
+            entity.ToTable("evidence_documents");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Title).HasMaxLength(300);
+            entity.Property(item => item.Category).HasMaxLength(40);
+        });
+        builder.Entity<EvidenceDocumentVersionRecord>(entity =>
+        {
+            entity.ToTable("evidence_document_versions");
             entity.HasKey(item => item.Id);
             entity.Property(item => item.ObjectKey).HasMaxLength(500);
             entity.Property(item => item.OriginalFileName).HasMaxLength(300);
             entity.Property(item => item.ContentType).HasMaxLength(200);
             entity.Property(item => item.Sha256).HasMaxLength(64);
             entity.Property(item => item.ScanStatus).HasMaxLength(30);
+            entity.Property(item => item.ScanEngine).HasMaxLength(60);
+            entity.Property(item => item.ScanEngineVersion).HasMaxLength(120);
+            entity.Property(item => item.StorageStatus).HasMaxLength(30);
             entity.HasIndex(item => new { item.OrganizationId, item.Sha256 });
-            entity.HasOne<ActivityDataRecord>().WithMany().HasForeignKey(item => item.ActivityDataId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.DocumentId, item.VersionNumber }).IsUnique();
+            entity.HasOne<EvidenceDocumentRecord>().WithMany().HasForeignKey(item => item.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<EvidenceLinkRecord>(entity =>
+        {
+            entity.ToTable("evidence_links");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.TargetType).HasMaxLength(40);
+            entity.HasIndex(item => new { item.TargetType, item.TargetId });
+            entity.HasIndex(item => new { item.DocumentVersionId, item.TargetType, item.TargetId }).IsUnique().HasFilter("removed_at IS NULL");
+            entity.HasOne<EvidenceDocumentVersionRecord>().WithMany().HasForeignKey(item => item.DocumentVersionId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 
@@ -480,7 +502,9 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
         builder.Entity<LifecycleStageDeclarationRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<EmissionFactorVersionRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<ActivityDataRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
-        builder.Entity<EvidenceFileRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
+        builder.Entity<EvidenceDocumentRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
+        builder.Entity<EvidenceDocumentVersionRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
+        builder.Entity<EvidenceLinkRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<CalculationRunRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<CalculationLineRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<CalculationStageSummaryRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);

@@ -1,7 +1,9 @@
 using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Web.Pages;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
+using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,7 +16,7 @@ public sealed record FactorPage(IReadOnlyList<EmissionFactorVersionRecord> Items
 public sealed record StageData(
     IReadOnlyList<ActivityDataRecord> Activities,
     ActivityDataRecord? EditingActivity,
-    IReadOnlyList<EvidenceFileRecord> Evidence,
+    IReadOnlyList<EvidenceIndexRow> Evidence,
     IReadOnlyDictionary<Guid, EmissionFactorVersionRecord> ReferencedFactors,
     IReadOnlyList<EmissionFactorVersionRecord> SelectableFactors,
     int SelectableFactorTotal);
@@ -83,8 +85,7 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
             ? await active.FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
             : null;
         var activityIds = activities.Select(item => item.Id).ToArray();
-        var evidence = await db.EvidenceFiles.AsNoTracking()
-            .Where(item => activityIds.Contains(item.ActivityDataId)).OrderByDescending(item => item.CreatedAt).ToArrayAsync(cancellationToken);
+        var evidence = await EvidenceIndex.ReadAsync(db, EvidenceTargetTypes.Activity, activityIds, cancellationToken);
         var factorIds = activities.Select(item => item.FactorVersionId).Distinct().ToArray();
         var referenced = await db.EmissionFactorVersions.AsNoTracking()
             .Where(item => factorIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);

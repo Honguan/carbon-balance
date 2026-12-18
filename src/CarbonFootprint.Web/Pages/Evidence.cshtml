@@ -1,0 +1,129 @@
+@page
+@using CarbonFootprint.Application.Exports
+@using CarbonFootprint.Domain.Modules.Evidence
+@model CarbonFootprint.Web.Pages.EvidenceModel
+@{
+    ViewData["Title"] = "佐證文件";
+    var isActivity = Model.TargetType == EvidenceTargetTypes.Activity;
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">@(isActivity ? "活動數據" : "排放係數") / 佐證文件</p>
+    <h1>@Model.TargetName 的佐證文件</h1>
+    <p>一筆資料可以附多份文件。更換檔案會建立新版本，舊版本與雜湊保留不變；每次下載都會留下存取紀錄。</p>
+    @if (isActivity)
+    {
+        <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-projectVersionId="@Model.ProjectVersionId">返回生命週期盤查</a>
+    }
+    else
+    {
+        <a asp-page="/Workspace" asp-route-section="factors">返回排放係數</a>
+    }
+</header>
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="alert alert-success" role="status">@Model.StatusMessage</div>
+}
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+
+<section class="card mb-3" aria-labelledby="evidence-links-heading">
+    <div class="card-body">
+        <h2 class="h5" id="evidence-links-heading">已連結文件（@Model.Links.Count）</h2>
+        @if (Model.Links.Count == 0)
+        {
+            <p class="workspace-empty">尚未連結任何佐證文件。</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table" id="evidence-links">
+                    <thead>
+                        <tr><th scope="col">檔案</th><th scope="col">類別</th><th scope="col">版本</th><th scope="col">掃描</th><th scope="col">涵蓋期間</th><th scope="col">SHA-256</th><th scope="col">操作</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var link in Model.Links)
+                        {
+                            <tr data-evidence-sha256="@link.Sha256">
+                                <td>@link.OriginalFileName @if (link.RetentionLockedAt is not null) { <span class="badge text-bg-secondary">保存鎖定</span> }</td>
+                                <td>@InventoryDisplayNames.EvidenceCategory(link.Category)</td>
+                                <td>第 @link.VersionNumber 版</td>
+                                <td>@(link.ScanStatus == "Clean" ? "掃描通過" : link.ScanStatus)<br /><small class="text-muted">@link.ScanEngine @link.ScanEngineVersion</small></td>
+                                <td>@(link.CoverageStart is null && link.CoverageEnd is null ? "未指定" : $"{link.CoverageStart:yyyy-MM-dd} ～ {link.CoverageEnd:yyyy-MM-dd}")</td>
+                                <td><code>@link.Sha256[..12]…</code></td>
+                                <td>
+                                    <form class="d-inline" method="post" asp-page-handler="Download" asp-route-targetType="@Model.TargetType" asp-route-targetId="@Model.TargetId">
+                                        <input type="hidden" name="documentVersionId" value="@link.DocumentVersionId" />
+                                        <button class="btn btn-sm btn-outline-primary" type="submit" disabled="@(!Model.CanDownload)">下載</button>
+                                    </form>
+                                    @if (Model.CanEdit)
+                                    {
+                                        <form class="d-inline" method="post" asp-page-handler="Unlink" asp-route-targetType="@Model.TargetType" asp-route-targetId="@Model.TargetId">
+                                            <input type="hidden" name="linkId" value="@link.LinkId" />
+                                            <button class="btn btn-sm btn-outline-danger" type="submit">移除連結</button>
+                                        </form>
+                                        <form class="mt-2" method="post" enctype="multipart/form-data" asp-page-handler="Replace" asp-route-targetType="@Model.TargetType" asp-route-targetId="@Model.TargetId">
+                                            <input type="hidden" name="linkId" value="@link.LinkId" />
+                                            <label class="form-label" for="replace-@link.LinkId">更換為新版本</label>
+                                            <input class="form-control form-control-sm" type="file" id="replace-@link.LinkId" name="evidenceFile" required />
+                                            <button class="btn btn-sm btn-outline-secondary mt-1" type="submit">掃描並建立新版本</button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (!Model.CanDownload)
+            {
+                <p class="alert alert-info">下載佐證需要完成雙因素驗證。</p>
+            }
+        }
+    </div>
+</section>
+
+@if (Model.CanEdit)
+{
+    <section class="card mb-3" aria-labelledby="evidence-upload-heading">
+        <div class="card-body">
+            <h2 class="h5" id="evidence-upload-heading">上傳新文件</h2>
+            <form method="post" enctype="multipart/form-data" asp-page-handler="Upload" asp-route-targetType="@Model.TargetType" asp-route-targetId="@Model.TargetId">
+                <label class="form-label" for="evidenceCategory">佐證類別</label>
+                <select class="form-select" id="evidenceCategory" name="evidenceCategory" required>
+                    @foreach (var category in EvidenceCategories.All)
+                    {
+                        <option value="@category" selected="@(!isActivity && category == EvidenceCategories.FactorSource)">@InventoryDisplayNames.EvidenceCategory(category)</option>
+                    }
+                </select>
+                <label class="form-label mt-2" for="coverageStart">涵蓋期間起日（選填）</label>
+                <input class="form-control" type="date" id="coverageStart" name="coverageStart" />
+                <label class="form-label mt-2" for="coverageEnd">涵蓋期間迄日（選填）</label>
+                <input class="form-control" type="date" id="coverageEnd" name="coverageEnd" />
+                <label class="form-label mt-2" for="evidenceFile">檔案</label>
+                <input class="form-control" type="file" id="evidenceFile" name="evidenceFile" required />
+                <button class="btn btn-primary mt-2" type="submit">掃描並上傳</button>
+            </form>
+        </div>
+    </section>
+
+    @if (Model.Linkable.Count > 0)
+    {
+        <section class="card mb-3" aria-labelledby="evidence-link-heading">
+            <div class="card-body">
+                <h2 class="h5" id="evidence-link-heading">連結既有文件</h2>
+                <p>重複使用組織內已上傳的文件；檔案內容不會重複儲存。</p>
+                <form method="post" asp-page-handler="Link" asp-route-targetType="@Model.TargetType" asp-route-targetId="@Model.TargetId">
+                    <label class="form-label" for="documentVersionId">文件版本</label>
+                    <select class="form-select" id="documentVersionId" name="documentVersionId" required>
+                        @foreach (var version in Model.Linkable)
+                        {
+                            <option value="@version.Id">@version.OriginalFileName（第 @version.VersionNumber 版，@version.Sha256[..12]…）</option>
+                        }
+                    </select>
+                    <button class="btn btn-outline-primary mt-2" type="submit">連結</button>
+                </form>
+            </div>
+        </section>
+    }
+}

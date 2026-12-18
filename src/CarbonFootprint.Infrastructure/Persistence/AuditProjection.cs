@@ -21,7 +21,9 @@ public static class AuditProjection
         [typeof(LifecycleStageDeclarationRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "LifecycleStage", "IsApplicable", "Reason"],
         [typeof(EmissionFactorVersionRecord)] = ["Id", "OrganizationId", "FactorId", "VersionNumber", "Name", "Value", "NumeratorUnitCode", "DenominatorUnitCode", "Geography", "ValidFrom", "ValidTo", "PublicationStatus", "SourceDatasetVersion", "LicenseCode", "SourceType", "DatasetName", "ReviewStatus", "ReviewedBy", "ReviewedAt", "PublishedAt", "WithdrawnAt", "SupersedesVersionId"],
         [typeof(ActivityDataRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "LifecycleStage", "Name", "ActivityKind", "EquipmentCategory", "DataSourceType", "CollectionMethod", "RawValue", "RawUnitCode", "CanonicalValue", "CanonicalUnitCode", "ConversionRuleVersion", "AmountFormulaId", "PeriodStart", "PeriodEnd", "FactorVersionId", "AllocationFactor", "IsEstimated", "DataQuality", "RetiredAt"],
-        [typeof(EvidenceFileRecord)] = ["Id", "OrganizationId", "ActivityDataId", "ContentType", "SizeBytes", "ScanStatus", "CreatedAt"],
+        [typeof(EvidenceDocumentRecord)] = ["Id", "OrganizationId", "Category", "CoverageStart", "CoverageEnd", "CreatedBy", "CreatedAt"],
+        [typeof(EvidenceDocumentVersionRecord)] = ["Id", "OrganizationId", "DocumentId", "VersionNumber", "ContentType", "SizeBytes", "ScanStatus", "ScanEngine", "ScanEngineVersion", "StorageStatus", "UploadedBy", "UploadedAt", "RetentionLockedAt"],
+        [typeof(EvidenceLinkRecord)] = ["Id", "OrganizationId", "DocumentVersionId", "TargetType", "TargetId", "CreatedBy", "CreatedAt", "RemovedBy", "RemovedAt"],
         [typeof(CalculationRunRecord)] = ["Id", "OrganizationId", "ProjectVersionId", "SupersedesRunId", "EngineBuild", "RuleSetVersion", "UnitCatalogueVersion", "GwpVersion", "PcrVersion", "ProductTotal", "CreatedAt"],
         [typeof(LegacyImportBatchRecord)] = ["Id", "OrganizationId", "EntityType", "Status", "ParsedRows", "InvalidRows", "ConflictRows", "CreatedAt", "CompletedAt"]
     };
