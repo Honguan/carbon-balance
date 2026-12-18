@@ -110,11 +110,18 @@ internal static class VerificationArchiveContent
                 A(item, "canonicalUnitCode"), A(item, "conversionRuleVersion"), A(item, "amountFormulaId"), A(item, "formulaInputs")
             }));
         var allocationCsv = Table.Create(["activity_id", "stage", "name", "allocation_method", "allocation_reason", "allocation_factor",
-                "is_estimated", "estimation_reason", "data_quality"],
-            activities.Select(item => new object?[]
+                "is_estimated", "estimation_reason", "data_quality", "pool_id", "pool_version", "pool_method", "pool_basis_unit",
+                "pool_basis_value", "pool_total_basis"],
+            activities.Select(item =>
             {
-                A(item, "id"), A(item, "stage"), A(item, "name"), S("allocationMethod"), S("allocationReason"), A(item, "allocationFactor"),
-                A(item, "isEstimated"), A(item, "estimationReason"), A(item, "dataQuality")
+                var pool = item.TryGetProperty("allocationPool", out var value) && value.ValueKind == JsonValueKind.Object ? value : (JsonElement?)null;
+                string? P(string name) => pool is { } p ? A(p, name) : null;
+                return new object?[]
+                {
+                    A(item, "id"), A(item, "stage"), A(item, "name"), S("allocationMethod"), S("allocationReason"), A(item, "allocationFactor"),
+                    A(item, "isEstimated"), A(item, "estimationReason"), A(item, "dataQuality"), P("poolId"), P("poolVersion"), P("method"),
+                    P("basisUnitCode"), P("basisValue"), P("totalBasis")
+                };
             }));
         var evidenceCsv = Table.Create(["activity_id", "document_id", "document_version_id", "version", "category", "file_name", "content_type",
                 "size_bytes", "sha256", "scan_status", "scan_engine", "coverage_start", "coverage_end", "retention_locked_at", "matches_snapshot"],

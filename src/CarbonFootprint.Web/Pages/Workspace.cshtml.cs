@@ -217,6 +217,7 @@ public sealed class WorkspaceModel : PageModel
     public Guid? ActivityId { get; set; }
 
     public ActivityDataRecord? EditingActivity { get; private set; }
+    public IReadOnlyList<AllocationPoolOption> AllocationPoolOptions { get; private set; } = [];
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
@@ -577,13 +578,13 @@ public sealed class WorkspaceModel : PageModel
         string activityEstimationReason,
         string dataQuality,
         CancellationToken cancellationToken,
-        Guid? activityId = null)
+        Guid? activityId = null, Guid? allocationPoolId = null)
         => await CompleteAsync(await _activities.SaveAsync(Operation(), new ActivityInput(
                 inventoryProjectVersionId, lifecycleStage, activityKind, activityName, activityNameOther, supplierOrScenario,
                 equipmentCategory, equipmentCategoryOther, dataSourceType, dataSourceTypeOther, dataProviderType, dataProviderOther,
                 collectionMethod, collectionMethodOther, sourceReference, rawValue, transportDistanceKm, transportWeightKg,
                 useLifetime, useFrequency, useConsumptionPerUse, rawUnitCode, canonicalUnitCode, factorVersionId, allocationFactor,
-                isEstimated, activityEstimationReason, dataQuality), activityId, cancellationToken),
+                isEstimated, activityEstimationReason, dataQuality, allocationPoolId), activityId, cancellationToken),
             cancellationToken, stage: Stage);
 
     public async Task<IActionResult> OnPostRemoveActivityAsync(Guid activityId, CancellationToken cancellationToken)
@@ -772,6 +773,7 @@ public sealed class WorkspaceModel : PageModel
             ReferencedFactors = data.ReferencedFactors;
             SelectableFactors = data.SelectableFactors;
             SelectableFactorTotal = data.SelectableFactorTotal;
+            AllocationPoolOptions = await new WorkspaceQueries(_dbContext).ListAllocationPoolsAsync(ProjectVersionId.Value, cancellationToken);
         }
 
         if (needsUnits)
@@ -794,9 +796,7 @@ public sealed class WorkspaceModel : PageModel
 
         // Final-submit panel (every non-settings section) needs only counts and flags for the selected project.
         var projectId = ProjectVersionId.Value;
-        SavedStageCount = await _dbContext.ActivityData.AsNoTracking()
-            .Where(item => item.InventoryProjectVersionId == projectId && item.RetiredAt == null)
-            .Select(item => item.LifecycleStage).Distinct().CountAsync(cancellationToken);
+        SavedStageCount = await new WorkspaceQueries(_dbContext).CountStagesWithActivitiesAsync(projectId, cancellationToken);
         var projectRuns = _dbContext.CalculationRuns.AsNoTracking().Where(item => item.ProjectVersionId == projectId);
         HasRun = await projectRuns.AnyAsync(cancellationToken);
         if (HasRun && await projectRuns.AnyAsync(

@@ -971,6 +971,19 @@ else
                                             <label class="form-label" for="allocation-@stageSection.Slug">分配比例（0～1）</label>
                                             <input class="form-control" id="allocation-@stageSection.Slug" name="allocationFactor" type="number" min="0.000000000000001" max="1" step="any" value="1" required />
                                         </div>
+                                        @if (Model.AllocationPoolOptions.Count > 0)
+                                        {
+                                            <div class="lifecycle-field">
+                                                <label class="form-label" for="pool-@stageSection.Slug">或套用分配池（以本產品比例取代上方數值）</label>
+                                                <select class="form-select" id="pool-@stageSection.Slug" name="allocationPoolId">
+                                                    <option value="">不使用分配池</option>
+                                                    @foreach (var pool in Model.AllocationPoolOptions)
+                                                    {
+                                                        <option value="@pool.Id" selected="@(Model.EditingActivity?.AllocationPoolId == pool.Id)">@pool.Name 第 @pool.Version 版（@pool.Method，本產品 @pool.Share.ToString("0.###############")）</option>
+                                                    }
+                                                </select>
+                                            </div>
+                                        }
                                         <div class="lifecycle-field">
                                             <label class="form-label" for="quality-@stageSection.Slug">資料品質</label>
                                             <select class="form-select" id="quality-@stageSection.Slug" name="dataQuality" required>
@@ -1000,6 +1013,7 @@ else
                                     }
                                 </form>
                                 <a class="btn btn-sm btn-link" asp-page="/Import" asp-route-projectVersionId="@Model.ProjectVersionId">批次匯入活動（CSV／XLSX）</a>
+                                <a class="btn btn-sm btn-link" asp-page="/Allocation">共用資源分配池</a>
 
                                 <div class="lifecycle-saved-data">
                                     <h4>已儲存的@(FormalStageName(stageSection.Stage))資料</h4>

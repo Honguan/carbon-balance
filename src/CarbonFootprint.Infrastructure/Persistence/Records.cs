@@ -333,6 +333,7 @@ public sealed class ActivityDataRecord : IOrganizationOwned
     public DateOnly PeriodEnd { get; set; }
     public Guid FactorVersionId { get; set; }
     public decimal AllocationFactor { get; set; }
+    public Guid? AllocationPoolId { get; set; }
     public bool IsEstimated { get; set; }
     public string EstimationReason { get; set; } = string.Empty;
     public string DataQuality { get; set; } = string.Empty;
@@ -480,6 +481,43 @@ public sealed class SystemAuditEventRecord
     public required string MetadataJson { get; set; }
     public string? BeforeHash { get; set; }
     public string? AfterHash { get; set; }
+}
+
+/// <summary>A shared resource partitioned across products. Approved versions are immutable; a change is a new version.</summary>
+public sealed class AllocationPoolRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; set; }
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid PoolKey { get; set; }
+    public int VersionNumber { get; set; }
+    public Guid? FacilityId { get; set; }
+    public required string Name { get; set; }
+    public string ProcessDescription { get; set; } = string.Empty;
+    public DateOnly PeriodStart { get; set; }
+    public DateOnly PeriodEnd { get; set; }
+    public required string Method { get; set; }
+    public required string BasisUnitCode { get; set; }
+    public string? Currency { get; set; }
+    public string? ValuationPeriod { get; set; }
+    public string? EvidenceReference { get; set; }
+    public string? CalculationBasis { get; set; }
+    public decimal TotalBasis { get; set; }
+    public required string Status { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public Guid? ApprovedBy { get; set; }
+    public DateTimeOffset? ApprovedAt { get; set; }
+}
+
+public sealed class AllocationPoolShareRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid AllocationPoolId { get; set; }
+    public Guid ProductVersionId { get; set; }
+    public decimal BasisValue { get; set; }
+    public decimal Share { get; set; }
 }
 
 /// <summary>One activity import attempt (dry run or commit) with its source-file hash and row outcome.</summary>

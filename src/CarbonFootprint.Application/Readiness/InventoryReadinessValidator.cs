@@ -174,7 +174,13 @@ public static class InventoryReadinessValidator
             if (activity.AllocationFactor <= 0m || activity.AllocationFactor > 1m)
                 AddActivity("RDY-ALLOCATION-RANGE", ReadinessSeverity.BlockingError,
                     $"活動「{activity.Name}」分配比例必須大於 0 且不超過 1。", "更正分配比例。");
-            else if (activity.AllocationFactor < 1m && string.IsNullOrWhiteSpace(snapshot.AllocationReason))
+            else if (activity.AllocationPool is { IsCurrent: false })
+                AddActivity("RDY-ALLOCATION-POOL-SUPERSEDED", ReadinessSeverity.BlockingError,
+                    $"活動「{activity.Name}」引用的分配池已有新版本。", "以新版分配池更正此活動，再重新計算。");
+            else if (activity.AllocationPool is { } pool && pool.Share != activity.AllocationFactor)
+                AddActivity("RDY-ALLOCATION-POOL-MISMATCH", ReadinessSeverity.BlockingError,
+                    $"活動「{activity.Name}」分配比例與分配池不一致。", "以分配池重新套用分配比例。");
+            else if (activity.AllocationFactor < 1m && activity.AllocationPool is null && string.IsNullOrWhiteSpace(snapshot.AllocationReason))
                 AddActivity("RDY-ALLOCATION-REASON", ReadinessSeverity.BlockingError,
                     $"活動「{activity.Name}」使用分配比例但盤查未說明分配依據。", "補充分配方法依據。");
 

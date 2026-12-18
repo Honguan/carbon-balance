@@ -759,6 +759,9 @@ try {
     assert(await page.locator("#record-changes tbody tr").count() === 0, "Comparing a run with itself reported input changes.");
     await expectVisible(page.locator("#impact-heading"), "Change-impact section did not render.");
 
+    await page.goto(`${baseUrl}/Allocation`, { waitUntil: "networkidle" });
+    await expectVisible(page.locator("#pools-heading"), "Allocation pool page did not render.");
+
     // Project overview: shows the locked snapshot state and resumes it when reopened without a project id.
     await page.goto(`${baseUrl}/Overview?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
     await expectVisible(page.locator("#project-state[data-status=\"Submitted\"]"), "Overview did not show the submitted state.");

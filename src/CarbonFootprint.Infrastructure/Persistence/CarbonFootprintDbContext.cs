@@ -44,6 +44,8 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
     public DbSet<AuditEventRecord> AuditEvents => Set<AuditEventRecord>();
     public DbSet<AdministratorBootstrapRecord> AdministratorBootstrap => Set<AdministratorBootstrapRecord>();
     public DbSet<SystemAuditEventRecord> SystemAuditEvents => Set<SystemAuditEventRecord>();
+    public DbSet<AllocationPoolRecord> AllocationPools => Set<AllocationPoolRecord>();
+    public DbSet<AllocationPoolShareRecord> AllocationPoolShares => Set<AllocationPoolShareRecord>();
     public DbSet<ActivityImportBatchRecord> ActivityImportBatches => Set<ActivityImportBatchRecord>();
     public DbSet<LegacyImportBatchRecord> LegacyImportBatches => Set<LegacyImportBatchRecord>();
     public DbSet<LegacyStagingRowRecord> LegacyStagingRows => Set<LegacyStagingRowRecord>();
@@ -58,7 +60,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
                      typeof(OrganizationInvitationRecord), typeof(InventoryProjectVersionRecord),
                      typeof(PcrVersionRecord), typeof(LifecycleStageDeclarationRecord),
                      typeof(EmissionFactorVersionRecord),
-                     typeof(InventoryReviewFindingRecord), typeof(InventoryVerificationRecord)
+                     typeof(InventoryReviewFindingRecord), typeof(InventoryVerificationRecord), typeof(AllocationPoolRecord)
                  })
         {
             builder.Entity(type).Property(nameof(InventoryProjectVersionRecord.RowVersion))
@@ -287,6 +289,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.Property(item => item.FormulaInputsJson).HasColumnType("jsonb");
             entity.Property(item => item.EvidenceSha256).HasMaxLength(64);
             entity.Property(item => item.AllocationFactor).HasPrecision(18, 15);
+            entity.HasOne<AllocationPoolRecord>().WithMany().HasForeignKey(item => item.AllocationPoolId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(item => item.EstimationReason).HasMaxLength(4000);
             entity.Property(item => item.DataQuality).HasMaxLength(100);
             entity.HasOne<InventoryProjectVersionRecord>().WithMany().HasForeignKey(item => item.InventoryProjectVersionId).OnDelete(DeleteBehavior.Restrict);
@@ -299,6 +302,33 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.Property(item => item.Reason).HasMaxLength(2000);
             entity.HasIndex(item => new { item.InventoryProjectVersionId, item.LifecycleStage }).IsUnique();
             entity.HasOne<InventoryProjectVersionRecord>().WithMany().HasForeignKey(item => item.InventoryProjectVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<AllocationPoolRecord>(entity =>
+        {
+            entity.ToTable("allocation_pools");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Name).HasMaxLength(200);
+            entity.Property(item => item.ProcessDescription).HasMaxLength(1000);
+            entity.Property(item => item.Method).HasMaxLength(40);
+            entity.Property(item => item.BasisUnitCode).HasMaxLength(40);
+            entity.Property(item => item.Currency).HasMaxLength(3);
+            entity.Property(item => item.ValuationPeriod).HasMaxLength(100);
+            entity.Property(item => item.EvidenceReference).HasMaxLength(500);
+            entity.Property(item => item.CalculationBasis).HasMaxLength(2000);
+            entity.Property(item => item.TotalBasis).HasPrecision(28, 10);
+            entity.Property(item => item.Status).HasMaxLength(20);
+            entity.HasIndex(item => new { item.OrganizationId, item.PoolKey, item.VersionNumber }).IsUnique();
+            entity.HasOne<FacilityRecord>().WithMany().HasForeignKey(item => item.FacilityId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<AllocationPoolShareRecord>(entity =>
+        {
+            entity.ToTable("allocation_pool_shares");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.BasisValue).HasPrecision(28, 10);
+            entity.Property(item => item.Share).HasPrecision(18, 15);
+            entity.HasIndex(item => new { item.AllocationPoolId, item.ProductVersionId }).IsUnique();
+            entity.HasOne<AllocationPoolRecord>().WithMany().HasForeignKey(item => item.AllocationPoolId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ProductVersionRecord>().WithMany().HasForeignKey(item => item.ProductVersionId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<ActivityImportBatchRecord>(entity =>
         {
@@ -570,6 +600,8 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
         builder.Entity<InventoryReviewCycleRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<InventoryReviewFindingRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<InventoryVerificationRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
+        builder.Entity<AllocationPoolRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
+        builder.Entity<AllocationPoolShareRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<ActivityImportBatchRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<CalculationRunRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<CalculationLineRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);

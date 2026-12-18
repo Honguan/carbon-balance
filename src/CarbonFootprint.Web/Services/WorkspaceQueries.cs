@@ -13,6 +13,8 @@ public sealed record ProjectPicker(IReadOnlyList<InventoryProjectVersionRecord> 
 
 public sealed record FactorPage(IReadOnlyList<EmissionFactorVersionRecord> Items, int Total, int PageCount, int Page);
 
+public sealed record AllocationPoolOption(Guid Id, string Name, int Version, string Method, decimal Share);
+
 public sealed record StageData(
     IReadOnlyList<ActivityDataRecord> Activities,
     ActivityDataRecord? EditingActivity,
@@ -98,6 +100,23 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
     }
 
     /// <summary>Latest run with its (capped) lines and warnings, plus the difference against the previous run.</summary>
+    public Task<int> CountStagesWithActivitiesAsync(Guid projectId, CancellationToken cancellationToken) =>
+        db.ActivityData.AsNoTracking().Where(item => item.InventoryProjectVersionId == projectId && item.RetiredAt == null)
+            .Select(item => item.LifecycleStage).Distinct().CountAsync(cancellationToken);
+
+    /// <summary>Approved allocation pools that include the inventory's product, with that product's share.</summary>
+    public async Task<IReadOnlyList<AllocationPoolOption>> ListAllocationPoolsAsync(Guid projectId, CancellationToken cancellationToken)
+    {
+        var productVersionId = await db.InventoryProjectVersions.AsNoTracking()
+            .Where(item => item.Id == projectId).Select(item => item.ProductVersionId).SingleOrDefaultAsync(cancellationToken);
+        return await (from share in db.AllocationPoolShares.AsNoTracking()
+                      join pool in db.AllocationPools.AsNoTracking() on share.AllocationPoolId equals pool.Id
+                      where share.ProductVersionId == productVersionId && pool.Status == "Approved"
+                      orderby pool.Name
+                      select new AllocationPoolOption(pool.Id, pool.Name, pool.VersionNumber, pool.Method, share.Share))
+            .ToArrayAsync(cancellationToken);
+    }
+
     public async Task<CalculationResults> LoadCalculationResultsAsync(Guid projectId, CancellationToken cancellationToken)
     {
         var runs = await db.CalculationRuns.AsNoTracking().Where(item => item.ProjectVersionId == projectId)

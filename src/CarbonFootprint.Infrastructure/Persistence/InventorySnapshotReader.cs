@@ -31,6 +31,18 @@ public sealed class InventorySnapshotReader : IInventorySnapshotReader
         var factorRecords = await _dbContext.EmissionFactorVersions
             .Where(item => factorIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, cancellationToken);
+        var poolIds = activities.Where(item => item.AllocationPoolId != null).Select(item => item.AllocationPoolId!.Value).Distinct().ToArray();
+        var pools = await _dbContext.AllocationPools.AsNoTracking().Where(item => poolIds.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+        var poolShares = (await _dbContext.AllocationPoolShares.AsNoTracking()
+                .Where(item => poolIds.Contains(item.AllocationPoolId) && item.ProductVersionId == project.ProductVersionId)
+                .ToArrayAsync(cancellationToken))
+            .ToDictionary(item => item.AllocationPoolId);
+        AllocationPoolTrace? PoolTrace(Guid? poolId) => poolId is { } id && pools.TryGetValue(id, out var pool)
+            ? new AllocationPoolTrace(pool.Id, pool.VersionNumber, pool.Method, pool.BasisUnitCode,
+                poolShares.TryGetValue(id, out var share) ? share.BasisValue : 0m, pool.TotalBasis,
+                share?.Share ?? 0m, pool.Status == Domain.Modules.Allocation.AllocationPoolStatus.Approved.ToString())
+            : null;
         var pcr = await _dbContext.PcrVersions.AsNoTracking().SingleAsync(
             item => item.Id == project.PcrVersionId,
             cancellationToken);
@@ -94,7 +106,8 @@ public sealed class InventorySnapshotReader : IInventorySnapshotReader
                     activity.DataSourceType,
                     activity.DataProvider,
                     activity.CollectionMethod,
-                    activity.SourceReference);
+                    activity.SourceReference,
+                    PoolTrace(activity.AllocationPoolId));
             }).ToArray(),
             project.DeclaredUnit,
             project.SystemBoundary,

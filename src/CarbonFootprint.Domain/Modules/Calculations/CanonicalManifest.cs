@@ -121,6 +121,19 @@ public static class CanonicalManifest
                 writer.WriteString("factorNumeratorUnit", activity.FactorVersion.NumeratorUnitCode);
                 writer.WriteString("factorDenominatorUnit", activity.FactorVersion.DenominatorUnitCode);
                 writer.WriteNumber("allocationFactor", activity.AllocationFactor);
+                // Written only when present so manifests of activities without a pool keep their original bytes and hash.
+                if (activity.AllocationPool is { } pool)
+                {
+                    writer.WriteStartObject("allocationPool");
+                    writer.WriteString("poolId", pool.PoolId);
+                    writer.WriteNumber("poolVersion", pool.PoolVersion);
+                    writer.WriteString("method", pool.Method);
+                    writer.WriteString("basisUnitCode", pool.BasisUnitCode);
+                    writer.WriteNumber("basisValue", pool.BasisValue);
+                    writer.WriteNumber("totalBasis", pool.TotalBasis);
+                    writer.WriteNumber("share", pool.Share);
+                    writer.WriteEndObject();
+                }
                 writer.WriteBoolean("isEstimated", activity.IsEstimated);
                 writer.WriteString("estimationReason", activity.EstimationReason);
                 writer.WriteString("dataQuality", activity.DataQuality);

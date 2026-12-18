@@ -3,7 +3,8 @@ using CarbonFootprint.Domain.Modules.Inventories;
 
 namespace CarbonFootprint.Application.Inventories;
 
-/// <summary>One activity data entry as submitted; "__other__" selections carry their free-text value in the matching *Other field.</summary>
+/// <summary>One activity data entry as submitted; "__other__" selections carry their free-text value in the matching *Other field.
+/// With <c>AllocationPoolId</c> the allocation factor is the pool share of the inventory's product, not the submitted value.</summary>
 public sealed record ActivityInput(
     Guid InventoryProjectVersionId,
     LifecycleStage LifecycleStage,
@@ -32,7 +33,8 @@ public sealed record ActivityInput(
     decimal? AllocationFactor,
     bool IsEstimated,
     string? EstimationReason,
-    string? DataQuality);
+    string? DataQuality,
+    Guid? AllocationPoolId = null);
 
 /// <summary>An uploaded evidence file; <see cref="Content"/> is null when nothing was chosen. Category is a controlled evidence category code.</summary>
 public sealed record EvidenceUpload(

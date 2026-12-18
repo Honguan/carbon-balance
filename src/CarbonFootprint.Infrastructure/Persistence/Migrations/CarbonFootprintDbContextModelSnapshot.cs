@@ -127,6 +127,10 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,15)")
                         .HasColumnName("allocation_factor");
 
+                    b.Property<Guid?>("AllocationPoolId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("allocation_pool_id");
+
                     b.Property<string>("AmountFormulaId")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -261,6 +265,9 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_activity_data_versions");
 
+                    b.HasIndex("AllocationPoolId")
+                        .HasDatabaseName("ix_activity_data_versions_allocation_pool_id");
+
                     b.HasIndex("FactorVersionId")
                         .HasDatabaseName("ix_activity_data_versions_factor_version_id");
 
@@ -382,6 +389,169 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_administrator_bootstrap_singleton", "id = 1");
                         });
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.AllocationPoolRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by");
+
+                    b.Property<string>("BasisUnitCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("basis_unit_code");
+
+                    b.Property<string>("CalculationBasis")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("calculation_basis");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("EvidenceReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("evidence_reference");
+
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("method");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateOnly>("PeriodEnd")
+                        .HasColumnType("date")
+                        .HasColumnName("period_end");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date")
+                        .HasColumnName("period_start");
+
+                    b.Property<Guid>("PoolKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pool_key");
+
+                    b.Property<string>("ProcessDescription")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("process_description");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<decimal>("TotalBasis")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("total_basis");
+
+                    b.Property<string>("ValuationPeriod")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("valuation_period");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_number");
+
+                    b.HasKey("Id")
+                        .HasName("pk_allocation_pools");
+
+                    b.HasIndex("FacilityId")
+                        .HasDatabaseName("ix_allocation_pools_facility_id");
+
+                    b.HasIndex("OrganizationId", "PoolKey", "VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_allocation_pools_organization_id_pool_key_version_number");
+
+                    b.ToTable("allocation_pools", "app");
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.AllocationPoolShareRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AllocationPoolId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("allocation_pool_id");
+
+                    b.Property<decimal>("BasisValue")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("basis_value");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("ProductVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_version_id");
+
+                    b.Property<decimal>("Share")
+                        .HasPrecision(18, 15)
+                        .HasColumnType("numeric(18,15)")
+                        .HasColumnName("share");
+
+                    b.HasKey("Id")
+                        .HasName("pk_allocation_pool_shares");
+
+                    b.HasIndex("ProductVersionId")
+                        .HasDatabaseName("ix_allocation_pool_shares_product_version_id");
+
+                    b.HasIndex("AllocationPoolId", "ProductVersionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_allocation_pool_shares_allocation_pool_id_product_version_id");
+
+                    b.ToTable("allocation_pool_shares", "app");
                 });
 
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.AuditEventRecord", b =>
@@ -2751,6 +2921,12 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.ActivityDataRecord", b =>
                 {
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.AllocationPoolRecord", null)
+                        .WithMany()
+                        .HasForeignKey("AllocationPoolId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_activity_data_versions_allocation_pools_allocation_pool_id");
+
                     b.HasOne("CarbonFootprint.Infrastructure.Persistence.EmissionFactorVersionRecord", null)
                         .WithMany()
                         .HasForeignKey("FactorVersionId")
@@ -2774,6 +2950,32 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_activity_import_batches_inventory_project_versions_inventor");
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.AllocationPoolRecord", b =>
+                {
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.FacilityRecord", null)
+                        .WithMany()
+                        .HasForeignKey("FacilityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_allocation_pools_facilities_facility_id");
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.AllocationPoolShareRecord", b =>
+                {
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.AllocationPoolRecord", null)
+                        .WithMany()
+                        .HasForeignKey("AllocationPoolId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_allocation_pool_shares_allocation_pools_allocation_pool_id");
+
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.ProductVersionRecord", null)
+                        .WithMany()
+                        .HasForeignKey("ProductVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_allocation_pool_shares_product_versions_product_version_id");
                 });
 
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.CalculationLineRecord", b =>

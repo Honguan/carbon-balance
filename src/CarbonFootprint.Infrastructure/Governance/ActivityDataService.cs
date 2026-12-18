@@ -55,6 +55,16 @@ public sealed class ActivityDataService(
             Enum.Parse<FactorReviewStatus>(factor.ReviewStatus), factor.Applicability);
         if (!factorVersion.IsSelectableOn(project.PeriodEnd)) return Invalid("係數版本未發布、已撤回或不在盤查期間有效範圍。");
 
+        if (input.AllocationPoolId is { } poolId)
+        {
+            var pool = await db.AllocationPools.AsNoTracking().SingleOrDefaultAsync(
+                item => item.Id == poolId && item.Status == Domain.Modules.Allocation.AllocationPoolStatus.Approved.ToString(), cancellationToken);
+            var share = pool is null ? null : await db.AllocationPoolShares.AsNoTracking().SingleOrDefaultAsync(
+                item => item.AllocationPoolId == pool.Id && item.ProductVersionId == project.ProductVersionId, cancellationToken);
+            if (share is null) return Invalid("所選分配池未核准、已被取代或不包含此盤查的產品。");
+            input = input with { AllocationFactor = share.Share };
+        }
+
         var hasName = TryResolveControlledValue(input.ActivityName, input.ActivityNameOther, out var name);
         var hasEquipment = TryResolveOptionalControlledValue(input.EquipmentCategory, input.EquipmentCategoryOther, out var equipment);
         var hasSource = TryResolveControlledValue(input.DataSourceType, input.DataSourceTypeOther, out var sourceType);
@@ -125,6 +135,7 @@ public sealed class ActivityDataService(
                 PeriodEnd = project.PeriodEnd,
                 FactorVersionId = factor.Id,
                 AllocationFactor = input.AllocationFactor.Value,
+                AllocationPoolId = input.AllocationPoolId,
                 IsEstimated = input.IsEstimated,
                 EstimationReason = input.EstimationReason?.Trim() ?? string.Empty,
                 DataQuality = input.DataQuality!.Trim(),
