@@ -28,6 +28,11 @@ foreach ($name in $credentialNames) {
     }
 }
 
+& docker build --quiet --tag carbon-rclone:local (Join-Path $PSScriptRoot '../infra/rclone') | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw 'Unable to build the migration tool image; migration was not started.'
+}
+
 $dockerArguments = @('run', '--rm', '--network', $Network)
 foreach ($name in $credentialNames) {
     $dockerArguments += @('--env', $name)
@@ -37,7 +42,7 @@ $dockerArguments += @(
     '--env', "RCLONE_CONFIG_SOURCE_ENDPOINT=$($SourceEndpoint.AbsoluteUri.TrimEnd('/'))",
     '--env', 'RCLONE_CONFIG_TARGET_TYPE=s3', '--env', 'RCLONE_CONFIG_TARGET_PROVIDER=Other',
     '--env', "RCLONE_CONFIG_TARGET_ENDPOINT=$($TargetEndpoint.AbsoluteUri.TrimEnd('/'))",
-    'rclone/rclone:beta@sha256:350389ac1d264c4ebbae160237c1f04e909522d8799b24f646070cccd35c4b8f'
+    'carbon-rclone:local'
 )
 $sourceSize = & docker @dockerArguments size "source:$SourceBucket" --json
 if ($LASTEXITCODE -ne 0) {

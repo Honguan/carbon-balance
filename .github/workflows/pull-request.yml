@@ -287,10 +287,12 @@ jobs:
           $env:RCLONE_CONFIG_SOURCE_SECRET_ACCESS_KEY = 'auth-e2e-storage-password'
           $env:RCLONE_CONFIG_TARGET_ACCESS_KEY_ID = 'carbon_e2e_storage'
           $env:RCLONE_CONFIG_TARGET_SECRET_ACCESS_KEY = 'auth-e2e-storage-password'
+          docker build --quiet --tag carbon-rclone:local infra/rclone
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to build migration tool image' }
           docker run --rm --network host --mount "type=bind,source=$env:GITHUB_WORKSPACE,target=/work,readonly" `
             --env RCLONE_CONFIG_SOURCE_TYPE --env RCLONE_CONFIG_SOURCE_PROVIDER --env RCLONE_CONFIG_SOURCE_ENDPOINT `
             --env RCLONE_CONFIG_SOURCE_ACCESS_KEY_ID --env RCLONE_CONFIG_SOURCE_SECRET_ACCESS_KEY `
-            rclone/rclone:beta@sha256:350389ac1d264c4ebbae160237c1f04e909522d8799b24f646070cccd35c4b8f `
+            carbon-rclone:local `
             copyto /work/README.md source:migration-source/organizations/test/evidence/fixture.txt
           if ($LASTEXITCODE -ne 0) { throw 'Unable to seed migration fixture' }
           ./scripts/migrate-object-storage.ps1 -SourceEndpoint http://127.0.0.1:9000 -TargetEndpoint http://127.0.0.1:9000 -SourceBucket migration-source -TargetBucket migration-target -Network host
@@ -600,10 +602,12 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: 1
+      - name: Build migration tool image
+        run: docker build --quiet --tag carbon-rclone:local infra/rclone
       - name: Scan migration tool image for Critical and High vulnerabilities
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: rclone/rclone:beta@sha256:350389ac1d264c4ebbae160237c1f04e909522d8799b24f646070cccd35c4b8f
+          image-ref: carbon-rclone:local
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: 1
