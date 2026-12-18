@@ -41,6 +41,7 @@ public static class DependencyInjection
         services.AddScoped<IInventoryWorkflow, InventoryWorkflowService>();
         services.AddScoped<IInventoryCalculation, InventoryCalculationService>();
         services.AddScoped<IActivityData, ActivityDataService>();
+        services.AddScoped<CarbonFootprint.Application.Imports.IActivityImport, ActivityImportService>();
         services.AddScoped<IEvidenceDocuments, EvidenceDocumentService>();
         services.AddScoped<IOrganizationAdministration, OrganizationAdministrationService>();
         services.AddScoped<IProductCatalogue, ProductCatalogueService>();

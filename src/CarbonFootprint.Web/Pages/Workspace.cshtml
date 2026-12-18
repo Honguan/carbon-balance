@@ -998,6 +998,7 @@ else
                                         <a class="btn btn-link" asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId">取消更正</a>
                                     }
                                 </form>
+                                <a class="btn btn-sm btn-link" asp-page="/Import" asp-route-projectVersionId="@Model.ProjectVersionId">批次匯入活動（CSV／XLSX）</a>
 
                                 <div class="lifecycle-saved-data">
                                     <h4>已儲存的@(FormalStageName(stageSection.Stage))資料</h4>

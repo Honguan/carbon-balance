@@ -482,6 +482,25 @@ public sealed class SystemAuditEventRecord
     public string? AfterHash { get; set; }
 }
 
+/// <summary>One activity import attempt (dry run or commit) with its source-file hash and row outcome.</summary>
+public sealed class ActivityImportBatchRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid InventoryProjectVersionId { get; set; }
+    public required string TemplateVersion { get; set; }
+    public required string SourceFileName { get; set; }
+    public required string SourceFileSha256 { get; set; }
+    public required string Mode { get; set; }
+    public required string Status { get; set; }
+    public int DataRows { get; set; }
+    public int AcceptedRows { get; set; }
+    public int ErrorCount { get; set; }
+    public string ErrorsJson { get; set; } = "[]";
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 public sealed class LegacyImportBatchRecord : IOrganizationOwned
 {
     public Guid Id { get; set; }

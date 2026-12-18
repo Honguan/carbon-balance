@@ -270,6 +270,85 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                     b.ToTable("activity_data_versions", "app");
                 });
 
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.ActivityImportBatchRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AcceptedRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("accepted_rows");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("DataRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("data_rows");
+
+                    b.Property<int>("ErrorCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("error_count");
+
+                    b.Property<string>("ErrorsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("errors_json");
+
+                    b.Property<Guid>("InventoryProjectVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("inventory_project_version_id");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("mode");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("SourceFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("source_file_name");
+
+                    b.Property<string>("SourceFileSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("source_file_sha256");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("TemplateVersion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("template_version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_activity_import_batches");
+
+                    b.HasIndex("InventoryProjectVersionId", "SourceFileSha256")
+                        .HasDatabaseName("ix_activity_import_batches_inventory_project_version_id_source");
+
+                    b.ToTable("activity_import_batches", "app");
+                });
+
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.AdministratorBootstrapRecord", b =>
                 {
                     b.Property<int>("Id")
@@ -2685,6 +2764,16 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_activity_data_versions_inventory_project_versions_inventory");
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.ActivityImportBatchRecord", b =>
+                {
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.InventoryProjectVersionRecord", null)
+                        .WithMany()
+                        .HasForeignKey("InventoryProjectVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_activity_import_batches_inventory_project_versions_inventor");
                 });
 
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.CalculationLineRecord", b =>

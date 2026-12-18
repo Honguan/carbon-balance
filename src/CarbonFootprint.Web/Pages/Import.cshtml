@@ -1,0 +1,81 @@
+@page
+@using CarbonFootprint.Application.Imports
+@model CarbonFootprint.Web.Pages.ImportModel
+@{
+    ViewData["Title"] = "批次匯入活動數據";
+    string Status(string status) => status switch { "Committed" => "已匯入", "Validated" => "預檢通過", _ => "未通過" };
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">生命週期盤查 / 批次匯入</p>
+    <h1>批次匯入活動數據</h1>
+    <p>@Model.ProjectLabel</p>
+    <p>每一列都經過與手動輸入相同的單位、PCR、係數、公式與期間檢查。先「預檢」確認沒有問題，再「匯入」；只要有一列失敗，整批都不會寫入。</p>
+    <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-projectVersionId="@Model.ProjectVersionId">返回生命週期盤查</a>
+    ·
+    <a asp-page-handler="Template" asp-route-projectVersionId="@Model.ProjectVersionId">下載範本（@ActivityImportTemplate.Version）</a>
+</header>
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+
+<section class="card mb-3" aria-labelledby="upload-heading">
+    <div class="card-body">
+        <h2 class="h5" id="upload-heading">上傳檔案</h2>
+        <form method="post" enctype="multipart/form-data" asp-route-projectVersionId="@Model.ProjectVersionId" id="import-form">
+            <label class="form-label" for="import-file">CSV（UTF-8）或 XLSX，最多 @ActivityImportTemplate.MaxRows.ToString("N0") 列、10 MB</label>
+            <input class="form-control" id="import-file" name="file" type="file" accept=".csv,.xlsx" required />
+            <button class="btn btn-outline-primary mt-2" name="commit" value="false" type="submit">預檢（不寫入）</button>
+            <button class="btn btn-primary mt-2" name="commit" value="true" type="submit">匯入</button>
+        </form>
+    </div>
+</section>
+
+@if (Model.Outcome is { } outcome)
+{
+    <section class="card mb-3" aria-labelledby="outcome-heading" id="import-outcome" data-committed="@outcome.Committed.ToString().ToLowerInvariant()" data-error-count="@outcome.Errors.Count">
+        <div class="card-body">
+            <h2 class="h5" id="outcome-heading">結果</h2>
+            <p>@outcome.Message 資料列 @outcome.DataRows；可匯入 @outcome.AcceptedRows；檔案 SHA-256 <code>@outcome.SourceSha256</code></p>
+            @if (outcome.Errors.Count > 0)
+            {
+                <p><a asp-page-handler="Errors" asp-route-projectVersionId="@Model.ProjectVersionId" asp-route-batchId="@outcome.BatchId">下載錯誤報告 CSV</a></p>
+                <table class="table" id="import-errors">
+                    <thead><tr><th scope="col">列</th><th scope="col">欄位</th><th scope="col">代碼</th><th scope="col">說明</th></tr></thead>
+                    <tbody>
+                        @foreach (var error in outcome.Errors.Take(200))
+                        {
+                            <tr data-error-code="@error.Code"><td>@error.Row</td><td>@error.Column</td><td>@error.Code</td><td>@error.Message</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </section>
+}
+
+<section class="card mb-3" aria-labelledby="history-heading">
+    <div class="card-body">
+        <h2 class="h5" id="history-heading">匯入紀錄</h2>
+        @if (Model.Batches.Count == 0)
+        {
+            <p class="workspace-empty">尚無匯入紀錄。</p>
+        }
+        else
+        {
+            <table class="table" id="import-batches">
+                <thead><tr><th scope="col">時間</th><th scope="col">檔案</th><th scope="col">模式</th><th scope="col">結果</th><th scope="col">列數／可匯入／問題</th><th scope="col">SHA-256</th></tr></thead>
+                <tbody>
+                    @foreach (var batch in Model.Batches)
+                    {
+                        <tr>
+                            <td>@batch.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td><td>@batch.SourceFileName</td>
+                            <td>@(batch.Mode == "Commit" ? "匯入" : "預檢")</td><td>@Status(batch.Status)</td>
+                            <td>@batch.DataRows／@batch.AcceptedRows／@batch.ErrorCount
+                                @if (batch.ErrorCount > 0) { <a asp-page-handler="Errors" asp-route-projectVersionId="@Model.ProjectVersionId" asp-route-batchId="@batch.Id">錯誤報告</a> }</td>
+                            <td><code>@batch.SourceFileSha256[..12]…</code></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</section>
