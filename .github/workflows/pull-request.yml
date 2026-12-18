@@ -254,7 +254,7 @@ jobs:
             --env AWS_ACCESS_KEY_ID=carbon_e2e_storage \
             --env AWS_SECRET_ACCESS_KEY=auth-e2e-storage-password \
             --env S3_BUCKET=carbon-e2e-evidence \
-            chrislusf/seaweedfs:dev@sha256:8a9520ef34ae8b7acc0d7748261d2b76ea56ef6202532019f8a91cd3308061e6 \
+            chrislusf/seaweedfs:dev@sha256:5d9b480e4b52d33d59f813fecbbf4a83e59ff99c7285ce23d3eb3c2f9db31b20 \
             mini -dir=/data -s3.port=9000 -webdav=false -admin.ui=false \
             -s3.port.iceberg=0 -s3.port.lance=0 -master.telemetry=false
 
@@ -596,7 +596,7 @@ jobs:
       - name: Scan object storage image for Critical and High vulnerabilities
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: chrislusf/seaweedfs:dev@sha256:8a9520ef34ae8b7acc0d7748261d2b76ea56ef6202532019f8a91cd3308061e6
+          image-ref: chrislusf/seaweedfs:dev@sha256:5d9b480e4b52d33d59f813fecbbf4a83e59ff99c7285ce23d3eb3c2f9db31b20
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: 1
