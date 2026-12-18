@@ -334,6 +334,7 @@ public sealed class ActivityDataRecord : IOrganizationOwned
     public Guid FactorVersionId { get; set; }
     public decimal AllocationFactor { get; set; }
     public Guid? AllocationPoolId { get; set; }
+    public string? TransportLegJson { get; set; }
     public bool IsEstimated { get; set; }
     public string EstimationReason { get; set; } = string.Empty;
     public string DataQuality { get; set; } = string.Empty;

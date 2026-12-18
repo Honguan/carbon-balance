@@ -7,6 +7,7 @@ using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Organizations;
 using CarbonFootprint.Domain.Modules.Units;
 using CarbonFootprint.Domain.Modules.Evidence;
+using CarbonFootprint.Domain.Modules.Transport;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -63,6 +64,23 @@ public sealed class ActivityDataService(
                 item => item.AllocationPoolId == pool.Id && item.ProductVersionId == project.ProductVersionId, cancellationToken);
             if (share is null) return Invalid("所選分配池未核准、已被取代或不包含此盤查的產品。");
             input = input with { AllocationFactor = share.Share };
+        }
+
+        if (input.TransportLeg is { IsEmpty: true }) input = input with { TransportLeg = null };
+        if (input.TransportLeg is { } leg)
+        {
+            if (!ActivityAmountFormula.IsTransport(input.ActivityKind)) return Invalid("只有運輸活動可以設定運輸路段。");
+            var legErrors = leg.Validate();
+            if (legErrors.Count > 0) return OperationResult.Invalid("activity", legErrors);
+            leg = leg.Normalize();
+            var chainLegs = await db.ActivityData.AsNoTracking()
+                .Where(item => item.InventoryProjectVersionId == project.Id && item.RetiredAt == null && item.TransportLegJson != null
+                    && item.Id != supersedesActivityId)
+                .Select(item => item.TransportLegJson!).ToArrayAsync(cancellationToken);
+            if (chainLegs.Select(json => JsonSerializer.Deserialize<TransportLeg>(json)!)
+                .Any(item => item.ChainName == leg.ChainName && item.Sequence == leg.Sequence))
+                return Invalid($"運輸鏈「{leg.ChainName}」已有第 {leg.Sequence} 段。");
+            input = input with { TransportLeg = leg };
         }
 
         var hasName = TryResolveControlledValue(input.ActivityName, input.ActivityNameOther, out var name);
@@ -136,6 +154,7 @@ public sealed class ActivityDataService(
                 FactorVersionId = factor.Id,
                 AllocationFactor = input.AllocationFactor.Value,
                 AllocationPoolId = input.AllocationPoolId,
+                TransportLegJson = input.TransportLeg is null ? null : JsonSerializer.Serialize(input.TransportLeg),
                 IsEstimated = input.IsEstimated,
                 EstimationReason = input.EstimationReason?.Trim() ?? string.Empty,
                 DataQuality = input.DataQuality!.Trim(),

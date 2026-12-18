@@ -1,6 +1,8 @@
+using System.Text.Json;
 using CarbonFootprint.Application.Calculations;
 using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
+using CarbonFootprint.Domain.Modules.Transport;
 using CarbonFootprint.Domain.Modules.Units;
 using Microsoft.EntityFrameworkCore;
 
@@ -107,7 +109,8 @@ public sealed class InventorySnapshotReader : IInventorySnapshotReader
                     activity.DataProvider,
                     activity.CollectionMethod,
                     activity.SourceReference,
-                    PoolTrace(activity.AllocationPoolId));
+                    PoolTrace(activity.AllocationPoolId),
+                    activity.TransportLegJson is null ? null : JsonSerializer.Deserialize<TransportLeg>(activity.TransportLegJson));
             }).ToArray(),
             project.DeclaredUnit,
             project.SystemBoundary,

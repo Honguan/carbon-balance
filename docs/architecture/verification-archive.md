@@ -16,7 +16,8 @@
 | `stage-summaries.csv` | CSV | 各階段小計與產品總量 |
 | `factor-register.csv` | CSV | 快照中的係數值與單位；名稱、來源、資料集、授權取自不可變係數版本；`publication_status_at_export` 明確標示為匯出當下狀態 |
 | `unit-conversion-trace.csv` | CSV | 原始值／單位 → 標準值／單位、換算規則版本、活動量公式與輸入（取自快照） |
-| `allocation-trace.csv` | CSV | 分配方法、理由、分配係數、估算與資料品質（取自快照） |
+| `allocation-trace.csv` | CSV | 分配方法、理由、分配係數、估算與資料品質，以及套用的分配池版本與基準值（取自快照） |
+| `transport-legs.csv` | CSV | 多段運輸路段（運輸鏈、順序、起訖、方式、等級、燃料、距離來源、裝載率／空回／冷藏假設、公式輸入、係數與佐證雜湊；取自快照） |
 | `evidence-index.csv` | CSV | 計算當時有效的佐證連結，標示是否與快照雜湊一致 |
 | `validation-report.csv` | CSV | 計算警示、資料品質摘要、送審時就緒報告雜湊 |
 | `review-records.json` | 正規化 JSON | 送審週期、審查／查驗發現、外部查驗紀錄與發布狀態（產生當下的流程紀錄，不是計算輸入） |

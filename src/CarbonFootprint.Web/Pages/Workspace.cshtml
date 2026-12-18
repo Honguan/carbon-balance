@@ -903,6 +903,37 @@ else
                                             <label class="form-label" for="weight-@stageSection.Slug">運輸重量（kg）</label>
                                             <input class="form-control" type="number" step="any" min="0" id="weight-@stageSection.Slug" name="transportWeightKg" />
                                         </div>
+                                        @{
+                                            var editingLeg = Model.EditingActivity?.TransportLegJson is { } legJson
+                                                ? System.Text.Json.JsonSerializer.Deserialize<CarbonFootprint.Domain.Modules.Transport.TransportLeg>(legJson) : null;
+                                        }
+                                        <fieldset class="lifecycle-field lifecycle-field--wide" data-transport-leg hidden>
+                                            <legend class="h6">多段運輸路段（選填；同一運輸鏈的各段依順序填寫為多筆運輸活動）</legend>
+                                            <div class="row g-2">
+                                                <div class="col-md-4"><label class="form-label" for="leg-chain-@stageSection.Slug">運輸鏈名稱</label><input class="form-control" id="leg-chain-@stageSection.Slug" name="transportLeg.ChainName" maxlength="200" value="@editingLeg?.ChainName" /></div>
+                                                <div class="col-md-2"><label class="form-label" for="leg-seq-@stageSection.Slug">第幾段</label><input class="form-control" id="leg-seq-@stageSection.Slug" name="transportLeg.Sequence" type="number" min="1" value="@editingLeg?.Sequence" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-origin-@stageSection.Slug">起點</label><input class="form-control" id="leg-origin-@stageSection.Slug" name="transportLeg.Origin" maxlength="200" value="@editingLeg?.Origin" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-destination-@stageSection.Slug">終點</label><input class="form-control" id="leg-destination-@stageSection.Slug" name="transportLeg.Destination" maxlength="200" value="@editingLeg?.Destination" /></div>
+                                                <div class="col-md-3">
+                                                    <label class="form-label" for="leg-mode-@stageSection.Slug">運輸方式</label>
+                                                    <select class="form-select" id="leg-mode-@stageSection.Slug" name="transportLeg.Mode">
+                                                        @foreach (var (mode, label) in new[] { ("Road", "公路"), ("Rail", "鐵路"), ("Sea", "海運"), ("Air", "空運"), ("InlandWaterway", "內河"), ("Pipeline", "管線"), ("Custom", "自訂") })
+                                                        {
+                                                            <option value="@mode" selected="@(editingLeg?.Mode.ToString() == mode)">@label</option>
+                                                        }
+                                                    </select>
+                                                </div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-vehicle-@stageSection.Slug">車輛／船舶／機型等級</label><input class="form-control" id="leg-vehicle-@stageSection.Slug" name="transportLeg.VehicleClass" maxlength="200" value="@editingLeg?.VehicleClass" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-fuel-@stageSection.Slug">燃料</label><input class="form-control" id="leg-fuel-@stageSection.Slug" name="transportLeg.FuelType" maxlength="100" value="@editingLeg?.FuelType" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-distance-@stageSection.Slug">距離來源</label><input class="form-control" id="leg-distance-@stageSection.Slug" name="transportLeg.DistanceSource" maxlength="300" value="@editingLeg?.DistanceSource" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-load-@stageSection.Slug">裝載率（0～1，紀錄用）</label><input class="form-control" id="leg-load-@stageSection.Slug" name="transportLeg.LoadFactor" type="number" step="any" min="0" max="1" value="@editingLeg?.LoadFactor" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-empty-@stageSection.Slug">空車回程比例（0～1，紀錄用）</label><input class="form-control" id="leg-empty-@stageSection.Slug" name="transportLeg.EmptyReturnRatio" type="number" step="any" min="0" max="1" value="@editingLeg?.EmptyReturnRatio" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-transship-@stageSection.Slug">轉運說明</label><input class="form-control" id="leg-transship-@stageSection.Slug" name="transportLeg.Transshipment" maxlength="300" value="@editingLeg?.Transshipment" /></div>
+                                                <div class="col-md-3"><label class="form-label" for="leg-custom-@stageSection.Slug">自訂方式說明</label><input class="form-control" id="leg-custom-@stageSection.Slug" name="transportLeg.CustomModeDescription" maxlength="300" value="@editingLeg?.CustomModeDescription" /></div>
+                                                <div class="col-md-3 form-check mt-4"><input class="form-check-input" id="leg-cold-@stageSection.Slug" name="transportLeg.Refrigerated" type="checkbox" value="true" checked="@(editingLeg?.Refrigerated == true)" /><label class="form-check-label" for="leg-cold-@stageSection.Slug">冷藏／冷凍運輸</label></div>
+                                            </div>
+                                            <p class="workspace-help">裝載率、空車回程與冷藏為紀錄用假設，須已反映在所選係數中；系統不另行調整排放量。</p>
+                                        </fieldset>
                                         <div class="lifecycle-field" data-use-input hidden>
                                             <label class="form-label" for="lifetime-@stageSection.Slug">使用壽命／期間數</label>
                                             <input class="form-control" type="number" step="any" min="0" id="lifetime-@stageSection.Slug" name="useLifetime" />
@@ -1014,6 +1045,7 @@ else
                                 </form>
                                 <a class="btn btn-sm btn-link" asp-page="/Import" asp-route-projectVersionId="@Model.ProjectVersionId">批次匯入活動（CSV／XLSX）</a>
                                 <a class="btn btn-sm btn-link" asp-page="/Allocation">共用資源分配池</a>
+                                <a class="btn btn-sm btn-link" asp-page="/TransportChains" asp-route-projectVersionId="@Model.ProjectVersionId">多段運輸鏈</a>
 
                                 <div class="lifecycle-saved-data">
                                     <h4>已儲存的@(FormalStageName(stageSection.Stage))資料</h4>

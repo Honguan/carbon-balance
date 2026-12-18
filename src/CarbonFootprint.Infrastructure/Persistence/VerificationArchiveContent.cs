@@ -123,6 +123,20 @@ internal static class VerificationArchiveContent
                     P("basisUnitCode"), P("basisValue"), P("totalBasis")
                 };
             }));
+        var legActivities = activities.Where(item => item.TryGetProperty("transportLeg", out var leg) && leg.ValueKind == JsonValueKind.Object)
+            .Select(item => (Activity: item, Leg: item.GetProperty("transportLeg"))).ToArray();
+        var transportCsv = Table.Create(["chain_name", "sequence", "activity_id", "origin", "destination", "mode", "vehicle_class", "fuel_type",
+                "distance_source", "load_factor", "empty_return_ratio", "refrigerated", "transshipment", "custom_mode_description",
+                "formula_inputs", "canonical_value", "canonical_unit", "factor_version_id", "factor_value", "allocation_factor", "evidence_sha256"],
+            legActivities.OrderBy(item => A(item.Leg, "chainName"), StringComparer.Ordinal).ThenBy(item => item.Leg.GetProperty("sequence").GetInt32())
+                .Select(item => new object?[]
+                {
+                    A(item.Leg, "chainName"), A(item.Leg, "sequence"), A(item.Activity, "id"), A(item.Leg, "origin"), A(item.Leg, "destination"),
+                    A(item.Leg, "mode"), A(item.Leg, "vehicleClass"), A(item.Leg, "fuelType"), A(item.Leg, "distanceSource"), A(item.Leg, "loadFactor"),
+                    A(item.Leg, "emptyReturnRatio"), A(item.Leg, "refrigerated"), A(item.Leg, "transshipment"), A(item.Leg, "customModeDescription"),
+                    A(item.Activity, "formulaInputs"), A(item.Activity, "canonicalValue"), A(item.Activity, "canonicalUnitCode"),
+                    A(item.Activity, "factorVersionId"), A(item.Activity, "factorValue"), A(item.Activity, "allocationFactor"), A(item.Activity, "evidenceSha256")
+                }));
         var evidenceCsv = Table.Create(["activity_id", "document_id", "document_version_id", "version", "category", "file_name", "content_type",
                 "size_bytes", "sha256", "scan_status", "scan_engine", "coverage_start", "coverage_end", "retention_locked_at", "matches_snapshot"],
             evidence.OrderBy(item => item.TargetId).ThenBy(item => item.DocumentVersionId).Select(item => new object?[]
@@ -213,7 +227,7 @@ internal static class VerificationArchiveContent
         [
             JsonSheet("計算資訊", info),
             lineCsv.Sheet("計算明細"), stageCsv.Sheet("階段小計"), factorCsv.Sheet("係數清單"),
-            unitCsv.Sheet("單位換算"), allocationCsv.Sheet("分配"), evidenceCsv.Sheet("佐證索引"), validationCsv.Sheet("驗證報告")
+            unitCsv.Sheet("單位換算"), allocationCsv.Sheet("分配"), transportCsv.Sheet("運輸路段"), evidenceCsv.Sheet("佐證索引"), validationCsv.Sheet("驗證報告")
         ]);
 
         var report = new StringBuilder()
@@ -240,6 +254,7 @@ internal static class VerificationArchiveContent
             ("factor-register.csv", Utf8(factorCsv.Csv())),
             ("unit-conversion-trace.csv", Utf8(unitCsv.Csv())),
             ("allocation-trace.csv", Utf8(allocationCsv.Csv())),
+            ("transport-legs.csv", Utf8(transportCsv.Csv())),
             ("evidence-index.csv", Utf8(evidenceCsv.Csv())),
             ("validation-report.csv", Utf8(validationCsv.Csv())),
             ("review-records.json", Utf8(review))

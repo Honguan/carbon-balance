@@ -262,6 +262,10 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("supplier_or_scenario");
 
+                    b.Property<string>("TransportLegJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("transport_leg_json");
+
                     b.HasKey("Id")
                         .HasName("pk_activity_data_versions");
 

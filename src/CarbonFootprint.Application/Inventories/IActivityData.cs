@@ -34,7 +34,8 @@ public sealed record ActivityInput(
     bool IsEstimated,
     string? EstimationReason,
     string? DataQuality,
-    Guid? AllocationPoolId = null);
+    Guid? AllocationPoolId = null,
+    CarbonFootprint.Domain.Modules.Transport.TransportLeg? TransportLeg = null);
 
 /// <summary>An uploaded evidence file; <see cref="Content"/> is null when nothing was chosen. Category is a controlled evidence category code.</summary>
 public sealed record EvidenceUpload(

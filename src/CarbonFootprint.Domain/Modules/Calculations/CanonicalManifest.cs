@@ -122,6 +122,24 @@ public static class CanonicalManifest
                 writer.WriteString("factorDenominatorUnit", activity.FactorVersion.DenominatorUnitCode);
                 writer.WriteNumber("allocationFactor", activity.AllocationFactor);
                 // Written only when present so manifests of activities without a pool keep their original bytes and hash.
+                if (activity.TransportLeg is { } leg)
+                {
+                    writer.WriteStartObject("transportLeg");
+                    writer.WriteString("chainName", leg.ChainName);
+                    writer.WriteNumber("sequence", leg.Sequence);
+                    writer.WriteString("origin", leg.Origin);
+                    writer.WriteString("destination", leg.Destination);
+                    writer.WriteString("mode", leg.Mode.ToString());
+                    writer.WriteString("vehicleClass", leg.VehicleClass);
+                    writer.WriteString("fuelType", leg.FuelType);
+                    writer.WriteString("distanceSource", leg.DistanceSource);
+                    if (leg.LoadFactor is { } loadFactor) writer.WriteNumber("loadFactor", loadFactor); else writer.WriteNull("loadFactor");
+                    if (leg.EmptyReturnRatio is { } emptyReturn) writer.WriteNumber("emptyReturnRatio", emptyReturn); else writer.WriteNull("emptyReturnRatio");
+                    writer.WriteBoolean("refrigerated", leg.Refrigerated);
+                    writer.WriteString("transshipment", leg.Transshipment);
+                    writer.WriteString("customModeDescription", leg.CustomModeDescription);
+                    writer.WriteEndObject();
+                }
                 if (activity.AllocationPool is { } pool)
                 {
                     writer.WriteStartObject("allocationPool");
