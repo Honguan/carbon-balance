@@ -739,6 +739,26 @@ try {
     assert(afterForgery.workflow_status === "Submitted" && afterForgery.cycles === 1,
         `Self-approval changed state: ${JSON.stringify(afterForgery)}.`);
 
+    // Verification archive: every file is listed in hashes.sha256 and the digest is audited.
+    const readyRunId = await withDatabase(async (client) => (await client.query(
+        "SELECT id FROM app.calculation_runs WHERE project_version_id = $1 ORDER BY created_at DESC LIMIT 1", [readyProjectId])).rows[0].id);
+    await page.goto(`${baseUrl}/Reports`, { waitUntil: "networkidle" });
+    const archiveDownload = page.waitForEvent("download");
+    await page.locator(`form[action*="handler=VerificationArchive"]:has(input[name="runId"][value="${readyRunId}"]) button`).click();
+    const archivePath = path.join(artifactsDirectory, "verification-archive.zip");
+    await (await archiveDownload).saveAs(archivePath);
+    const archiveDigest = await withDatabase(async (client) => (await client.query(
+        `SELECT metadata_json FROM app.audit_events WHERE action = 'report.verification-archive-exported' AND resource_id = $1`, [readyRunId])).rows
+        .map((row) => (typeof row.metadata_json === "string" ? JSON.parse(row.metadata_json) : row.metadata_json).archiveSha256));
+    assert(archiveDigest.length === 1 && /^[0-9a-f]{64}$/.test(archiveDigest[0]), `Archive export was not audited with a digest: ${archiveDigest}.`);
+    assert((await fs.stat(archivePath)).size > 1000, "Verification archive download was empty.");
+
+    // Comparison is read-only: comparing a run with itself shows no input changes and a zero delta.
+    await page.goto(`${baseUrl}/Compare?baselineRunId=${readyRunId}&candidateRunId=${readyRunId}`, { waitUntil: "networkidle" });
+    await expectVisible(page.locator("#comparison-result[data-scenario=\"false\"]"), "Run comparison did not render.");
+    assert(await page.locator("#record-changes tbody tr").count() === 0, "Comparing a run with itself reported input changes.");
+    await expectVisible(page.locator("#impact-heading"), "Change-impact section did not render.");
+
     }
 
     await page.goto(`${baseUrl}/Identity/Account/Login`, { waitUntil: "domcontentloaded" });

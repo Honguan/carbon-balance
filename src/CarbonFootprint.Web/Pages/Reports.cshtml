@@ -4,7 +4,7 @@
     ViewData["Title"] = "稽核匯出";
 }
 
-<header class="workspace-hero"><p class="workspace-eyebrow">計算結果 / 歷史版本</p><h1>計算與稽核匯出</h1><p>選擇一次計算，下載清冊、佐證索引或可歸檔報告。</p></header>
+<header class="workspace-hero"><p class="workspace-eyebrow">計算結果 / 歷史版本</p><h1>計算與稽核匯出</h1><p>選擇一次計算，下載清冊、佐證索引或可歸檔報告。</p><a asp-page="/Compare">版本比較、情境試算與變更影響</a></header>
 
 @if (Model.Runs.Count == 0)
 {
@@ -67,6 +67,7 @@ else
                             {
                                 <a class="btn btn-sm btn-outline-dark" asp-page="/Workspace" asp-page-handler="ExportExcel" asp-route-section="calculation" asp-route-projectVersionId="@run.ProjectVersionId" asp-route-runId="@run.Id">此版本 Excel</a>
                                 <a class="btn btn-sm btn-outline-dark" asp-page="/ArchiveReport" asp-route-runId="@run.Id">可歸檔網頁報告</a>
+                                <a class="btn btn-sm btn-outline-dark" asp-page="/Compare" asp-route-baselineRunId="@run.Id">比較／情境</a>
                             }
                         </fieldset></td>
                     </tr>

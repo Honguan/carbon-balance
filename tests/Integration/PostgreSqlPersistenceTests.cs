@@ -1668,7 +1668,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.Null(await verification.PcrStageRules.SingleOrDefaultAsync(item => item.PcrVersionId == pcrB.Id));
     }
 
-    private static CarbonFootprintDbContext CreateContext(Guid organizationId)
+    internal static CarbonFootprintDbContext CreateContext(Guid organizationId)
         => CreateContext(new TestOrganizationScope(organizationId));
 
     private static CarbonFootprintDbContext CreateContext(IOrganizationScope organizationScope)
@@ -1726,7 +1726,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         public Task<MoenvFactorDownload> DownloadAsync(CancellationToken cancellationToken) => Task.FromResult(download(++Attempts));
     }
 
-    private static EmissionFactorVersionRecord CreateFactorVersion(
+    internal static EmissionFactorVersionRecord CreateFactorVersion(
         Guid organizationId,
         Guid factorId,
         string name,
@@ -1762,7 +1762,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             ReviewStatus = reviewStatus.ToString()
         };
 
-    private static PcrVersionRecord CreatePcrVersion(
+    internal static PcrVersionRecord CreatePcrVersion(
         Guid organizationId,
         PcrPublicationStatus publicationStatus) =>
         new()

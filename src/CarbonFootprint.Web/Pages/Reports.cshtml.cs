@@ -226,9 +226,12 @@ public sealed class ReportsModel : PageModel
                 new Dictionary<string, object?>
                 {
                     ["auditArtifactSha256"] = artifact.AuditJsonSha256,
+                    ["archiveSha256"] = artifact.ArchiveSha256,
+                    ["archiveSchemaVersion"] = "verification-archive-v2",
                     ["cutoffTimestamp"] = artifact.CutoffTimestamp,
                     ["cutoffId"] = artifact.CutoffId
                 });
+            Response.Headers["X-Archive-Sha256"] = artifact.ArchiveSha256;
             return File(artifact.Bytes, "application/zip", $"verification-{runId:N}.zip");
         }
         catch (InvalidOperationException) { return RunExportValidation.ConflictResult(); }

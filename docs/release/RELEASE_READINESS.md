@@ -33,7 +33,7 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 | [#27](https://github.com/Honguan/carbon-balance/issues/27) | 全球官方係數主目錄 | OPEN；須來源批次／租戶啟用與覆寫隔離 |
 | [#28](https://github.com/Honguan/carbon-balance/issues/28) | 多文件證據鏈／hash | 已實作（待合併）；保存期限與 PCR／查驗紀錄連結待領域確認與 #29／#30，見 ADR 0012 |
 | [#29](https://github.com/Honguan/carbon-balance/issues/29) | 查驗工作流 | 已實作（待合併）：集中狀態表、職責分離、審查發現、送審週期、外部查驗紀錄、發布／取代／過期／撤銷；通知與排程到期未做，見 ADR 0013 |
-| [#30](https://github.com/Honguan/carbon-balance/issues/30) | 查驗封存包／影響分析 | OPEN；須逐檔 hash、replay、變更與歷史相容性 |
+| [#30](https://github.com/Honguan/carbon-balance/issues/30) | 查驗封存包／影響分析 | 已實作（待合併）：v2 封存包（逐檔 hash、封存摘要入稽核、決定性重產）、跨版本比較與熱點、情境試算、變更影響清單，見 docs/architecture/verification-archive.md |
 | [#42](https://github.com/Honguan/carbon-balance/issues/42) | MFA／account recovery | CLOSED；候選 CI 必須重跑真實 TOTP、recovery、stale／password-only 負向案例 |
 | [#43](https://github.com/Honguan/carbon-balance/issues/43) | Administrator bootstrap | CLOSED；候選須單次原子 claim、授權／稽核與 stamp 驗證 |
 | [#44](https://github.com/Honguan/carbon-balance/issues/44) | tenant／organization context | CLOSED；候選須跨租戶／claim race／resource authorization |
