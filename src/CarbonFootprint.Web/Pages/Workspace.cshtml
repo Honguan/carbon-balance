@@ -776,7 +776,8 @@ else
                                                     var formulaKind = ActivityAmountFormula.IsTransport(kind)
                                                         ? "transport"
                                                         : ActivityAmountFormula.IsUseScenario(kind) ? "use" : "direct";
-                                                    <option value="@kind" data-formula-kind="@formulaKind">@ActivityKindName(kind)</option>
+                                                    var amountFormula = ActivityAmountFormula.ForKind(kind);
+                                                    <option value="@kind" data-formula-kind="@formulaKind" data-formula-id="@amountFormula.Id" data-formula-inputs="@string.Join(',', amountFormula.Inputs.Select(input => input.Name))" title="@amountFormula.Description">@ActivityKindName(kind)</option>
                                                 }
                                             </select>
                                         </div>

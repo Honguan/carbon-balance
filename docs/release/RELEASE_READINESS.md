@@ -28,7 +28,7 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 | [#22](https://github.com/Honguan/carbon-balance/issues/22) | readiness／送審閘門 | CLOSED（PR #81 尚未合併）；候選須重跑阻擋／確認／成功送審 E2E，資料年限與估算比例預設待 DEC-007 |
 | [#23](https://github.com/Honguan/carbon-balance/issues/23) | 品質／不確定性 | OPEN；須獨立參考案例及方法來源 |
 | [#24](https://github.com/Honguan/carbon-balance/issues/24) | 共同資源／allocation | OPEN；須分子分母／共產品守恆 reference cases |
-| [#25](https://github.com/Honguan/carbon-balance/issues/25) | 受控活動／公式 | OPEN；須白名單／資源限額／版本與 reference cases |
+| [#25](https://github.com/Honguan/carbon-balance/issues/25) | 受控活動／公式 | 部分實作（待合併）：版本化公式目錄取代寫死分支、撤回公式不可用於新資料但可驗算歷史、逐公式自動測試與開發指引 docs/architecture/activity-formulas.md；新活動類別公式待領域確認 |
 | [#26](https://github.com/Honguan/carbon-balance/issues/26) | 多段運輸 | OPEN；須有序路段／單位／來源與獨立手算 |
 | [#27](https://github.com/Honguan/carbon-balance/issues/27) | 全球官方係數主目錄 | OPEN；須來源批次／租戶啟用與覆寫隔離 |
 | [#28](https://github.com/Honguan/carbon-balance/issues/28) | 多文件證據鏈／hash | 已實作（待合併）；保存期限與 PCR／查驗紀錄連結待領域確認與 #29／#30，見 ADR 0012 |
