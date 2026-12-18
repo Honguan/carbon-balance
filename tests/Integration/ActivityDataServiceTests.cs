@@ -96,6 +96,30 @@ public sealed class ActivityDataServiceTests
         "kg", "kg", fixture.FactorId, 1m, false, null, "primary");
 
     // Evidence storage is not reached by these cases.
+    [Fact]
+    public async Task ConcurrentRetirementsOfOneActivity_LetExactlyOneWriterWin()
+    {
+        // A correction retires the row it replaces; the RetiredAt token stops both writers from superseding it.
+        var fixture = await SeedAsync("Draft", withActivity: true);
+        await using var first = Db(fixture.OrganizationId);
+        await using var second = Db(fixture.OrganizationId);
+        (await first.ActivityData.SingleAsync(item => item.Id == fixture.ActivityId)).RetiredAt = DateTimeOffset.UtcNow;
+        (await second.ActivityData.SingleAsync(item => item.Id == fixture.ActivityId)).RetiredAt = DateTimeOffset.UtcNow.AddSeconds(1);
+
+        using var gate = new Barrier(2);
+        async Task<bool> Save(CarbonFootprintDbContext db)
+        {
+            await Task.Yield();
+            gate.SignalAndWait();
+            try { await db.SaveChangesAsync(); return true; }
+            catch (DbUpdateConcurrencyException) { return false; }
+        }
+        var results = await Task.WhenAll(Save(first), Save(second));
+
+        Assert.Single(results, saved => saved);
+        Assert.Single(results, saved => !saved);
+    }
+
     private static ActivityDataService Service(CarbonFootprintDbContext db, Guid organizationId, bool allowed) =>
         new(db, new Authorizer(allowed), new Scope(organizationId), null!);
 

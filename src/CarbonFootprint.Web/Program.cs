@@ -180,6 +180,8 @@ builder.Services.AddRateLimiter(options =>
     });
     options.GlobalLimiter = PartitionedRateLimiter.CreateChained(globalLimiter, authenticationLimiter);
 });
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor, WorkspaceQueryTelemetry>();
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(resource => resource.AddService("carbon-footprint-web"))
     .WithTracing(tracing =>
@@ -196,6 +198,7 @@ builder.Services.AddOpenTelemetry()
         metrics.AddAspNetCoreInstrumentation();
         metrics.AddHttpClientInstrumentation();
         metrics.AddRuntimeInstrumentation();
+        metrics.AddMeter(WorkspaceQueryTelemetry.MeterName);
         if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
         {
             metrics.AddOtlpExporter();
@@ -374,6 +377,7 @@ app.Use(async (context, next) =>
     await next(context);
 });
 app.UseRouting();
+app.Use((context, next) => WorkspaceQueryTelemetry.MeasureAsync(context, next, app.Logger));
 app.UseAuthentication();
 app.Use(async (context, next) =>
 {
