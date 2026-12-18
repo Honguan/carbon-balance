@@ -29,8 +29,9 @@ public static class DependencyInjection
     {
         var connectionString = configuration.GetConnectionString("Database")
             ?? throw new InvalidOperationException("缺少 ConnectionStrings:Database 設定。");
-        services.AddDbContext<CarbonFootprintDbContext>(options =>
-            options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
+        services.AddDbContext<CarbonFootprintDbContext>((provider, options) =>
+            options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention()
+                .AddInterceptors(provider.GetServices<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>()));
         services.TryAddScoped<IOrganizationScope, UnscopedOrganizationScope>();
         services.AddScoped<ICalculationRunStore, CalculationRunStore>();
         services.AddScoped<IInventorySnapshotReader, InventorySnapshotReader>();
