@@ -24,11 +24,12 @@ public static class EvidenceCategories
 {
     public const string Other = "Other";
     public const string FactorSource = "FactorSource";
+    public const string VerificationStatement = "VerificationStatement";
 
     public static readonly IReadOnlyList<string> All =
     [
         "Invoice", "UtilityBill", "MeterRecord", "SupplierDeclaration", "TransportDocument",
-        "LaboratoryReport", "CalculationWorkbook", "Correspondence", FactorSource, Other
+        "LaboratoryReport", "CalculationWorkbook", "Correspondence", FactorSource, VerificationStatement, Other
     ];
 
     public static bool IsKnown(string? code) => code is not null && All.Contains(code, StringComparer.Ordinal);
@@ -39,6 +40,8 @@ public static class EvidenceTargetTypes
 {
     public const string Activity = "Activity";
     public const string Factor = "Factor";
+    public const string ReviewFinding = "ReviewFinding";
+    public const string Verification = "Verification";
 }
 
 /// <summary>

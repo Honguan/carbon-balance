@@ -113,6 +113,79 @@ public sealed class InventoryProjectVersionRecord : IOrganizationOwned
     public DateTimeOffset? ReviewedAt { get; set; }
     public Guid? ReviewedBy { get; set; }
     public string? ReviewComment { get; set; }
+    public DateTimeOffset? PublishedAt { get; set; }
+    public DateOnly? ValidUntil { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public string? RevocationReason { get; set; }
+}
+
+/// <summary>One submission and its decision. Rows are never deleted; the decision fields are set once.</summary>
+public sealed class InventoryReviewCycleRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid InventoryProjectVersionId { get; set; }
+    public int CycleNumber { get; set; }
+    public Guid? SubmittedBy { get; set; }
+    public DateTimeOffset SubmittedAt { get; set; }
+    public required string ReadinessReportSha256 { get; set; }
+    public Guid? CalculationRunId { get; set; }
+    public string? InputSha256 { get; set; }
+    public string? Outcome { get; set; }
+    public Guid? DecidedBy { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+    public string? DecisionComment { get; set; }
+}
+
+/// <summary>A structured review or verification finding about the version or one of its records.</summary>
+public sealed class InventoryReviewFindingRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; set; }
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid InventoryProjectVersionId { get; set; }
+    public int CycleNumber { get; set; }
+    public required string Phase { get; set; }
+    public required string Severity { get; set; }
+    public required string Category { get; set; }
+    public required string TargetType { get; set; }
+    public Guid TargetId { get; set; }
+    public required string Description { get; set; }
+    public Guid? OwnerUserId { get; set; }
+    public DateOnly? DueDate { get; set; }
+    public required string Status { get; set; }
+    public string? Response { get; set; }
+    public Guid? RespondedBy { get; set; }
+    public DateTimeOffset? RespondedAt { get; set; }
+    public string? Resolution { get; set; }
+    public Guid? ResolvedBy { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>An external verification engagement for one inventory version.</summary>
+public sealed class InventoryVerificationRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; set; }
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid InventoryProjectVersionId { get; set; }
+    public required string VerificationOrganization { get; set; }
+    public required string VerifierQualification { get; set; }
+    public required string EngagementReference { get; set; }
+    public required string Scope { get; set; }
+    public Guid VerifierUserId { get; set; }
+    public Guid? RequestedBy { get; set; }
+    public DateTimeOffset RequestedAt { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public string SamplingPlan { get; set; } = string.Empty;
+    public string SamplingRecords { get; set; } = string.Empty;
+    public string ChecklistSummary { get; set; } = string.Empty;
+    public string? Conclusion { get; set; }
+    public string? ConclusionStatement { get; set; }
+    public string? StatementSha256 { get; set; }
+    public DateTimeOffset? ConcludedAt { get; set; }
 }
 
 public sealed class PcrVersionRecord : IOrganizationOwned

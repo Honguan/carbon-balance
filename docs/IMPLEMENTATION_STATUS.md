@@ -12,7 +12,7 @@
 | 3 | 部分實作；PCR 規則 #21 已完成（PR #81），全球係數 #27 未整合 | 版本化單位／alias／複合單位、PCR／係數治理、staging 匯入 |
 | 4 | 部分實作；allocation #24、transport #26、#58 待完成 | 五階段活動、適用性、供應商／情境、估算、基本資料品質、多文件版本化佐證鏈（SHA-256／ClamAV 版本／S3 去重／保存鎖定，#28） |
 | 5 | 部分實作；品質／不確定性 #23、公式 #25 待完成；#57 工程參考套件 `golden-suite-v1` 已建立，待領域簽核 | decimal、受控換算、基本分配、canonical manifest/hash、不可變 run、lineage/diff |
-| 6 | 部分實作；readiness #22 已完成（PR #81），查驗工作流 #29、封存包 #30、稽核 #54 待完成 | 基本送審／補正／核准、角色限制、CSV、Evidence index、manifest、HTML 報告與 audit |
+| 6 | 部分實作；readiness #22 已完成（PR #81），查驗工作流 #29 已實作（待合併），封存包 #30、稽核 #54 待完成 | 集中狀態表、職責分離、審查發現與送審週期、外部查驗（Verifier 角色）、發布／取代／過期／撤銷、CSV、Evidence index、manifest、HTML 報告與 audit |
 | 7 | 係數 staging 已實作；完整 inventory bulk import #60、歷史案例領域對帳待完成 | Legacy raw／staging／validate／conflict、checksum、防重、CLI、映射與差異分類 |
 | 8 | 部分工程驗證；readiness #56、安全 #58、發布 #59、正式環境與外部 UAT 閘門未完成 | threat model、CI／SBOM、環境範例、runbooks、遷移／備份還原、效能與 WCAG 基礎稽核 |
 

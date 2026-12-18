@@ -129,6 +129,22 @@ public sealed class EvidenceModel(
                 CanEdit = factor.PublicationStatus == FactorPublicationStatus.Draft.ToString()
                     && await IsAllowedAsync(OrganizationPermission.ManageFactors);
                 break;
+            case EvidenceTargetTypes.ReviewFinding:
+                var finding = await db.InventoryReviewFindings.AsNoTracking().SingleOrDefaultAsync(item => item.Id == TargetId, cancellationToken);
+                if (finding is null) return false;
+                TargetName = $"審查發現：{finding.Description}";
+                ProjectVersionId = finding.InventoryProjectVersionId;
+                CanEdit = ReviewFindingCodes.IsOpen(finding.Status) && (await IsAllowedAsync(OrganizationPermission.EditInventory)
+                    || await IsAllowedAsync(OrganizationPermission.ReviewInventory) || await IsAllowedAsync(OrganizationPermission.VerifyInventory));
+                break;
+            case EvidenceTargetTypes.Verification:
+                var verification = await db.InventoryVerifications.AsNoTracking().SingleOrDefaultAsync(item => item.Id == TargetId, cancellationToken);
+                if (verification is null) return false;
+                TargetName = $"查驗委任 {verification.EngagementReference}";
+                ProjectVersionId = verification.InventoryProjectVersionId;
+                CanEdit = verification.ConcludedAt is null && Guid.TryParse(users.GetUserId(User), out var actor) && actor == verification.VerifierUserId
+                    && await IsAllowedAsync(OrganizationPermission.VerifyInventory);
+                break;
             default:
                 return false;
         }

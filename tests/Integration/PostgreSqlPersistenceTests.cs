@@ -59,6 +59,9 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         context.EmissionFactorVersions.Add(factor);
         var reviewerId = Guid.NewGuid();
         context.Users.Add(new ApplicationUser { Id = reviewerId, UserName = $"freshness-{reviewerId:N}" });
+        // Separation of duties: the reviewer may not be the person who submitted the inventory.
+        var submitterId = Guid.NewGuid();
+        context.Users.Add(new ApplicationUser { Id = submitterId, UserName = $"freshness-{submitterId:N}" });
         var provenance = CalculationBuildProvenance.Create("freshness-test", new string('c', 40));
         var store = new CalculationRunStore(context);
         var projects = new List<InventoryProjectVersionRecord>();
@@ -126,7 +129,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         await SeedProjects(1);
         var selected = projects[0];
         async Task<(WorkspaceModel Page, IActionResult Result, int Queries, double Milliseconds)> Request(
-            Func<WorkspaceModel, Task<IActionResult>>? action = null, Guid? projectId = null, string section = "calculation")
+            Func<WorkspaceModel, Task<IActionResult>>? action = null, Guid? projectId = null, string section = "calculation", Guid? actorId = null)
         {
             var counter = new QueryCounter();
             await using var requestContext = new CarbonFootprintDbContext(
@@ -137,7 +140,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
                 .Services.BuildServiceProvider();
             var http = new DefaultHttpContext
             {
-                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, reviewerId.ToString())], "test"))
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, (actorId ?? reviewerId).ToString())], "test"))
             };
             var page = new WorkspaceModel(requestContext, new TestOrganizationScope(organizationId), null!,
                 services.GetRequiredService<UserManager<ApplicationUser>>(), null!, null!,
@@ -203,7 +206,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             await context.SaveChangesAsync();
             Assert.Empty((await Request()).Page.CurrentRunProjectIds);
             var rv1 = await CurrentRowVersion();
-            var submission = await Request(page => page.OnPostSubmitInventoryAsync(selected.Id, rv1, CancellationToken.None));
+            var submission = await Request(page => page.OnPostSubmitInventoryAsync(selected.Id, rv1, CancellationToken.None), actorId: submitterId);
             Assert.IsType<PageResult>(submission.Result);
             Assert.False(submission.Page.ModelState.IsValid);
             selected.WorkflowStatus = "Submitted";
@@ -234,7 +237,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         await context.SaveChangesAsync();
         var rv4 = await CurrentRowVersion();
         Assert.IsType<RedirectToPageResult>((await Request(page =>
-            page.OnPostSubmitInventoryAsync(selected.Id, rv4, CancellationToken.None))).Result);
+            page.OnPostSubmitInventoryAsync(selected.Id, rv4, CancellationToken.None), actorId: submitterId)).Result);
         var rv5 = await CurrentRowVersion();
         Assert.IsType<RedirectToPageResult>((await Request(page => page.OnPostReviewInventoryAsync(selected.Id,
             InventoryWorkflowStatus.Approved, "Reviewed", rv5, CancellationToken.None))).Result);
@@ -254,7 +257,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.Contains(workflowAudits, item => item.Action == "inventory.approved");
         foreach (var workflowAudit in workflowAudits)
         {
-            Assert.Equal(reviewerId, workflowAudit.ActorId); Assert.NotNull(workflowAudit.BeforeHash); Assert.NotNull(workflowAudit.AfterHash);
+            Assert.Equal(workflowAudit.Action == "inventory.submitted" ? submitterId : reviewerId, workflowAudit.ActorId); Assert.NotNull(workflowAudit.BeforeHash); Assert.NotNull(workflowAudit.AfterHash);
             Assert.NotEqual(workflowAudit.BeforeHash, workflowAudit.AfterHash);
             using var workflowMetadata = JsonDocument.Parse(workflowAudit.MetadataJson);
             Assert.Equal(AuditWriter.SchemaVersion, workflowMetadata.RootElement.GetProperty("schemaVersion").GetString());
@@ -286,7 +289,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.Empty(corrupted.Page.CurrentRunProjectIds);
         Assert.False(corrupted.Page.LatestManifestHashValid);
         var rv6 = await CurrentRowVersion();
-        Assert.IsType<PageResult>((await Request(page => page.OnPostSubmitInventoryAsync(selected.Id, rv6, CancellationToken.None))).Result);
+        Assert.IsType<PageResult>((await Request(page => page.OnPostSubmitInventoryAsync(selected.Id, rv6, CancellationToken.None), actorId: submitterId)).Result);
         selected.WorkflowStatus = "Submitted";
         await context.SaveChangesAsync();
         var rv7 = await CurrentRowVersion();

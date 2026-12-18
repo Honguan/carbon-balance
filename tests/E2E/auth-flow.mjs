@@ -719,6 +719,26 @@ try {
          WHERE a.inventory_project_version_id = $1 AND l.removed_at IS NULL AND v.retention_locked_at IS NULL`, [readyProjectId])).rows[0].n);
     assert(unlocked === 0, `Submitted evidence must be retention-locked; ${unlocked} version(s) were not.`);
 
+    // Separation of duties: the submitter sees the review page but cannot decide, even with a forged POST.
+    await page.goto(`${baseUrl}/Review?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
+    assert((await page.locator("#workflow-status").getAttribute("data-status")) === "Submitted", "Review page did not show the submitted state.");
+    await expectVisible(page.locator("#independence-notice"), "Submitter was not told they cannot review their own inventory.");
+    assert(await page.locator("#review-decision").count() === 0, "Submitter was offered the review decision form.");
+    const reviewToken = await page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+    const reviewRowVersion = await withDatabase(async (client) => (await client.query(
+        "SELECT xmin::text AS v FROM app.inventory_project_versions WHERE id = $1", [readyProjectId])).rows[0].v);
+    const forgedApproval = await page.request.post(`${baseUrl}/Review?projectVersionId=${readyProjectId}&handler=Decide`, {
+        form: { decision: "Approved", rowVersion: reviewRowVersion, __RequestVerificationToken: reviewToken },
+        maxRedirects: 0
+    });
+    assert(forgedApproval.status() === 200 && (await forgedApproval.text()).includes("職責分離"),
+        `Self-approval was not refused (HTTP ${forgedApproval.status()}).`);
+    const afterForgery = await withDatabase(async (client) => (await client.query(
+        `SELECT p.workflow_status, (SELECT count(*)::int FROM app.inventory_review_cycles c WHERE c.inventory_project_version_id = p.id) AS cycles
+         FROM app.inventory_project_versions p WHERE p.id = $1`, [readyProjectId])).rows[0]);
+    assert(afterForgery.workflow_status === "Submitted" && afterForgery.cycles === 1,
+        `Self-approval changed state: ${JSON.stringify(afterForgery)}.`);
+
     }
 
     await page.goto(`${baseUrl}/Identity/Account/Login`, { waitUntil: "domcontentloaded" });

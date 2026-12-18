@@ -32,10 +32,10 @@ internal static class InventoryServices
     /// <summary>Seeds one clean evidence document, its first version and a link to the given record.</summary>
     public static EvidenceDocumentVersionRecord AddEvidence(
         CarbonFootprintDbContext db, Guid organizationId, Guid targetId, string sha256, string fileName = "evidence.pdf",
-        string targetType = "Activity", string scanStatus = "Clean")
+        string targetType = "Activity", string scanStatus = "Clean", string category = "Other")
     {
         var now = DateTimeOffset.UtcNow;
-        var document = new EvidenceDocumentRecord { Id = Guid.NewGuid(), OrganizationId = organizationId, Title = fileName, Category = "Other", CreatedAt = now };
+        var document = new EvidenceDocumentRecord { Id = Guid.NewGuid(), OrganizationId = organizationId, Title = fileName, Category = category, CreatedAt = now };
         var version = new EvidenceDocumentVersionRecord
         {
             Id = Guid.NewGuid(),

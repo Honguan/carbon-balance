@@ -6,7 +6,9 @@ public enum OrganizationRole
     Administrator = 2,
     Contributor = 3,
     Reviewer = 4,
-    Viewer = 5
+    Viewer = 5,
+    /// <summary>An external verifier invited into the organization; may only view and verify.</summary>
+    Verifier = 6
 }
 
 public enum OrganizationPermission
@@ -16,7 +18,8 @@ public enum OrganizationPermission
     ManageFactors = 3,
     CreateCalculationRun = 4,
     ReviewInventory = 5,
-    ViewInventory = 6
+    ViewInventory = 6,
+    VerifyInventory = 7
 }
 
 public static class OrganizationPermissions
@@ -26,9 +29,10 @@ public static class OrganizationPermissions
         OrganizationPermission.ManageOrganization => role is OrganizationRole.Owner or OrganizationRole.Administrator,
         OrganizationPermission.EditInventory => role is OrganizationRole.Owner or OrganizationRole.Administrator or OrganizationRole.Contributor,
         OrganizationPermission.ManageFactors => role is OrganizationRole.Owner or OrganizationRole.Administrator,
-        OrganizationPermission.CreateCalculationRun => role is not OrganizationRole.Viewer,
+        OrganizationPermission.CreateCalculationRun => role is not (OrganizationRole.Viewer or OrganizationRole.Verifier),
         OrganizationPermission.ReviewInventory => role is OrganizationRole.Owner or OrganizationRole.Reviewer,
         OrganizationPermission.ViewInventory => true,
+        OrganizationPermission.VerifyInventory => role is OrganizationRole.Verifier,
         _ => false
     };
 }

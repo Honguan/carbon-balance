@@ -172,6 +172,24 @@ public sealed class EvidenceDocumentService(
                 return factor.PublicationStatus == FactorPublicationStatus.Draft.ToString()
                     ? (null, new Target(null, factor, null))
                     : (OperationResult.Invalid("evidence", "係數版本已發布或撤回，不可再變更來源文件。"), null);
+            case EvidenceTargetTypes.ReviewFinding:
+                // Editors attach supporting documents to their response; reviewers and verifiers to the finding itself.
+                if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false)
+                    && !await authorizer.IsAllowedAsync(context, OrganizationPermission.ReviewInventory, requireMfa: false)
+                    && !await authorizer.IsAllowedAsync(context, OrganizationPermission.VerifyInventory, requireMfa: false))
+                    return (OperationResult.Forbidden, null);
+                var finding = await db.InventoryReviewFindings.AsNoTracking().SingleOrDefaultAsync(item => item.Id == targetId, cancellationToken);
+                if (finding is null) return (OperationResult.NotFound, null);
+                return ReviewFindingCodes.IsOpen(finding.Status)
+                    ? (null, new Target(null, null, finding.InventoryProjectVersionId))
+                    : (OperationResult.Invalid("evidence", "發現已結案，不可再變更其佐證。"), null);
+            case EvidenceTargetTypes.Verification:
+                if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.VerifyInventory, requireMfa: true)) return (OperationResult.Forbidden, null);
+                var verification = await db.InventoryVerifications.AsNoTracking().SingleOrDefaultAsync(item => item.Id == targetId, cancellationToken);
+                if (verification is null) return (OperationResult.NotFound, null);
+                return verification.ConcludedAt is null && verification.VerifierUserId == context.ActorId
+                    ? (null, new Target(null, null, verification.InventoryProjectVersionId))
+                    : (OperationResult.Invalid("evidence", "只有被指派的查驗人員可在作成結論前變更查驗文件。"), null);
             default:
                 return (OperationResult.BadRequest, null);
         }
@@ -200,7 +218,13 @@ public sealed class EvidenceDocumentService(
         {
             // Nothing was stored; the rejected attempt (failed scan, size, timeout) is still recorded.
             db.ChangeTracker.Clear();
-            new AuditWriter(db).Append("evidence.upload.rejected", targetType == EvidenceTargetTypes.Activity ? "ActivityDataVersion" : "EmissionFactorVersion",
+            new AuditWriter(db).Append("evidence.upload.rejected", targetType switch
+            {
+                EvidenceTargetTypes.Activity => "ActivityDataVersion",
+                EvidenceTargetTypes.Factor => "EmissionFactorVersion",
+                EvidenceTargetTypes.ReviewFinding => "InventoryReviewFinding",
+                _ => "InventoryVerification"
+            },
                 targetId, OrganizationId, context.ActorId, null, null, "Evidence upload rejected; no file stored",
                 context.CorrelationId, context.SessionReference, "attempt",
                 new Dictionary<string, object?> { ["rejection"] = exception.Message });
@@ -252,6 +276,7 @@ public sealed class EvidenceDocumentService(
     private async Task ApplyTargetDigestAsync(
         Target target, IReadOnlyList<string> addedHashes, IReadOnlyList<Guid> removedLinkIds, CancellationToken cancellationToken)
     {
+        if (target.Activity is null && target.Factor is null) return;
         var (type, id) = target.Activity is { } activity ? (EvidenceTargetTypes.Activity, activity.Id) : (EvidenceTargetTypes.Factor, target.Factor!.Id);
         var saved = await (from link in ActiveLinks(type, id).AsNoTracking()
                            join version in db.EvidenceDocumentVersions.AsNoTracking() on link.DocumentVersionId equals version.Id

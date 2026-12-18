@@ -5,19 +5,30 @@
 @{
     ViewData["Title"] = "佐證文件";
     var isActivity = Model.TargetType == EvidenceTargetTypes.Activity;
+    var isFactor = Model.TargetType == EvidenceTargetTypes.Factor;
+    var defaultCategory = Model.TargetType switch
+    {
+        EvidenceTargetTypes.Factor => EvidenceCategories.FactorSource,
+        EvidenceTargetTypes.Verification => EvidenceCategories.VerificationStatement,
+        _ => null
+    };
 }
 
 <header class="workspace-hero">
-    <p class="workspace-eyebrow">@(isActivity ? "活動數據" : "排放係數") / 佐證文件</p>
+    <p class="workspace-eyebrow">@(isActivity ? "活動數據" : isFactor ? "排放係數" : "審查與查驗") / 佐證文件</p>
     <h1>@Model.TargetName 的佐證文件</h1>
     <p>一筆資料可以附多份文件。更換檔案會建立新版本，舊版本與雜湊保留不變；每次下載都會留下存取紀錄。</p>
     @if (isActivity)
     {
         <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-projectVersionId="@Model.ProjectVersionId">返回生命週期盤查</a>
     }
-    else
+    else if (isFactor)
     {
         <a asp-page="/Workspace" asp-route-section="factors">返回排放係數</a>
+    }
+    else
+    {
+        <a asp-page="/Review" asp-route-projectVersionId="@Model.ProjectVersionId">返回審查與查驗</a>
     }
 </header>
 
@@ -93,7 +104,7 @@
                 <select class="form-select" id="evidenceCategory" name="evidenceCategory" required>
                     @foreach (var category in EvidenceCategories.All)
                     {
-                        <option value="@category" selected="@(!isActivity && category == EvidenceCategories.FactorSource)">@InventoryDisplayNames.EvidenceCategory(category)</option>
+                        <option value="@category" selected="@(category == defaultCategory)">@InventoryDisplayNames.EvidenceCategory(category)</option>
                     }
                 </select>
                 <label class="form-label mt-2" for="coverageStart">涵蓋期間起日（選填）</label>

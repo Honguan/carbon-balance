@@ -30,14 +30,7 @@
         "Withdrawn" => "已撤回",
         _ => "其他狀態"
     };
-    string WorkflowStatusName(InventoryWorkflowStatus status) => status switch
-    {
-        InventoryWorkflowStatus.Draft => "草稿",
-        InventoryWorkflowStatus.Submitted => "已提交",
-        InventoryWorkflowStatus.ChangesRequested => "退回補正",
-        InventoryWorkflowStatus.Approved => "已核准",
-        _ => "其他狀態"
-    };
+    string WorkflowStatusName(InventoryWorkflowStatus status) => InventoryDisplayNames.WorkflowStatus(status);
     string FormalStageName(LifecycleStage stage) => stage switch
     {
         LifecycleStage.RawMaterial => "原料取得階段",
@@ -76,6 +69,7 @@
         "Contributor" => "編輯者",
         "Reviewer" => "審查者",
         "Viewer" => "檢視者",
+        "Verifier" => "外部查驗者",
         _ => "其他角色"
     };
     string FormulaName(string formulaId) => formulaId switch
@@ -658,6 +652,7 @@ else
                             var workflowStatus = Enum.Parse<InventoryWorkflowStatus>(inventory.WorkflowStatus);
                             <li class="mb-3">
                                 @InventoryLabel(inventory)／@WorkflowStatusName(workflowStatus)
+                                <a class="ms-2" asp-page="/Review" asp-route-projectVersionId="@inventory.Id">審查、查驗與發布</a>
                                 @if (Model.CanEditData && InventoryWorkflow.AllowsEditing(workflowStatus))
                                 {
                                     @foreach (var declaration in Model.StageDeclarations.Where(item => item.InventoryProjectVersionId == inventory.Id))
@@ -673,7 +668,7 @@ else
                                         </form>
                                     }
                                 }
-                                else if (Model.CanReviewInventory && workflowStatus == InventoryWorkflowStatus.Submitted)
+                                else if (Model.CanReviewInventory && InventoryWorkflow.IsUnderReview(workflowStatus))
                                 {
                                     <form class="mt-1" method="post" asp-page-handler="ReviewInventory" preserve-input-for="ReviewInventory-@inventory.Id" asp-route-projectVersionId="@Model.ProjectVersionId">
                                         <input type="hidden" name="inventoryProjectVersionId" value="@inventory.Id" />
