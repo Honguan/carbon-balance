@@ -33,6 +33,7 @@ public static class DependencyInjection
             options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention()
                 .AddInterceptors(provider.GetServices<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>()));
         services.TryAddScoped<IOrganizationScope, UnscopedOrganizationScope>();
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<ICalculationRunStore, CalculationRunStore>();
         services.AddScoped<IInventorySnapshotReader, InventorySnapshotReader>();
         services.AddScoped<IPcrGovernance, PcrGovernanceService>();
@@ -44,6 +45,8 @@ public static class DependencyInjection
         services.AddScoped<IActivityData, ActivityDataService>();
         services.AddScoped<IAllocationPools, AllocationPoolService>();
         services.AddScoped<ITransportRoutes, TransportRouteService>();
+        services.AddScoped<EvidenceRetentionService>();
+        services.AddScoped<IEvidenceRetention>(provider => provider.GetRequiredService<EvidenceRetentionService>());
         services.AddScoped<CarbonFootprint.Application.Imports.IActivityImport, ActivityImportService>();
         services.AddScoped<IEvidenceDocuments, EvidenceDocumentService>();
         services.AddScoped<IOrganizationAdministration, OrganizationAdministrationService>();

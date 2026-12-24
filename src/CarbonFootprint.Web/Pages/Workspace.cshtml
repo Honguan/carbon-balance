@@ -27,6 +27,7 @@ else
                 <div>
                     <h2 class="h4">組織、成員與廠場</h2>
                     <p>先確認盤查資料的歸屬組織、作業廠場與協作權限。</p>
+                    @if (Model.CanManageOrganization) { <a asp-page="/EvidenceRetention">佐證保存期限</a> }
                 </div>
             </div>
             <div class="row g-3">

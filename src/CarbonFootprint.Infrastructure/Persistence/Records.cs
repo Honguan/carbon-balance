@@ -10,6 +10,9 @@ public sealed class OrganizationRecord : IOrganizationOwned
     public Guid Id { get; set; }
     Guid IOrganizationOwned.OrganizationId => Id;
     public required string Name { get; set; }
+
+    /// <summary>Evidence retention period in years; null keeps evidence permanently.</summary>
+    public int? EvidenceRetentionYears { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 
@@ -413,6 +416,22 @@ public sealed class EvidenceDocumentVersionRecord : IOrganizationOwned
     public Guid? UploadedBy { get; set; }
     public DateTimeOffset UploadedAt { get; set; }
     public DateTimeOffset? RetentionLockedAt { get; set; }
+}
+
+/// <summary>A decision to dispose of an expired document version. Approval ends access to the bytes; the version row stays.</summary>
+public sealed class EvidenceDispositionRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; private set; }
+
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid DocumentVersionId { get; set; }
+    public required string Reason { get; set; }
+    public required string Status { get; set; }
+    public Guid? RequestedBy { get; set; }
+    public DateTimeOffset RequestedAt { get; set; }
+    public Guid? DecidedBy { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
 }
 
 /// <summary>Links one document version to a record. Links are never deleted; removal sets <see cref="RemovedAt"/>.</summary>

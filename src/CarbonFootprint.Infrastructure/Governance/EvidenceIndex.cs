@@ -28,7 +28,9 @@ public static class EvidenceIndex
                           orderby link.TargetId, document.Title, version.VersionNumber, link.Id
                           select new EvidenceIndexRow(link.TargetId, link.Id, document.Id, version.Id, document.Title, document.Category,
                               version.VersionNumber, version.OriginalFileName, version.ContentType, version.SizeBytes, version.Sha256,
-                              version.ScanStatus, version.ScanEngine, version.ScanEngineVersion, version.StorageStatus,
+                              version.ScanStatus, version.ScanEngine, version.ScanEngineVersion,
+                              db.EvidenceDispositions.Any(item => item.DocumentVersionId == version.Id && item.Status == EvidenceDispositionStatus.Approved)
+                                  ? "Disposed" : version.StorageStatus,
                               document.CoverageStart, document.CoverageEnd, version.UploadedAt, version.RetentionLockedAt, version.ObjectKey,
                               link.CreatedAt, link.RemovedAt, null))
             .ToArrayAsync(cancellationToken);

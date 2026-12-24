@@ -1,0 +1,101 @@
+@page
+@using CarbonFootprint.Domain.Modules.Evidence
+@using CarbonFootprint.Infrastructure.Governance
+@model CarbonFootprint.Web.Pages.EvidenceRetentionModel
+@{
+    ViewData["Title"] = "佐證保存期限";
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">組織管理 / 佐證</p>
+    <h1>佐證保存期限</h1>
+    <p>期限自上傳或保存鎖定日（取較晚者）起算。到期不會自動刪除：由一位管理者申請、另一位核准，仍在使用的佐證不能處置。檔案資訊與雜湊永久保留。</p>
+    <a asp-page="/Workspace" asp-route-section="governance">返回組織與廠場</a>
+</header>
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage)) { <p class="alert alert-success" role="status">@Model.StatusMessage</p> }
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+@if (!Model.HasMfa) { <p class="alert alert-info">變更期限、申請與核准處置都需要以兩步驟驗證登入。</p> }
+
+<section class="card mb-3" aria-labelledby="period-heading">
+    <div class="card-body">
+        <h2 class="h5" id="period-heading">保存期限</h2>
+        <form method="post" asp-page-handler="Period">
+            <fieldset disabled="@(!Model.HasMfa)">
+                <label class="form-label" for="years">年數（留空表示永久保存）</label>
+                <input class="form-control" id="years" name="years" type="number" min="1" max="@EvidenceRetentionService.MaxYears" step="1" value="@Model.RetentionYears" aria-describedby="years-help" />
+                <p class="workspace-help" id="years-help">請依適用法規、PCR 與查驗合約決定，系統不提供建議年數。</p>
+                <button class="btn btn-primary" type="submit">儲存期限</button>
+            </fieldset>
+        </form>
+    </div>
+</section>
+
+@if (Model.RetentionYears is not null)
+{
+    <section class="card mb-3" aria-labelledby="eligible-heading">
+        <div class="card-body">
+            <h2 class="h5" id="eligible-heading">到期可處置（@Model.EligibleTotal）</h2>
+            @if (Model.ExpiredInUse > 0) { <p class="workspace-help">另有 @Model.ExpiredInUse 份已到期但仍在使用，繼續保存。</p> }
+            @if (Model.Eligible.Count == 0)
+            {
+                <p class="workspace-empty">沒有可處置的到期佐證。</p>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="Request">
+                    <fieldset disabled="@(!Model.HasMfa)">
+                        @if (Model.EligibleTotal > Model.Eligible.Count) { <p class="workspace-help">列出最早的 @Model.Eligible.Count 份。</p> }
+                        @foreach (var version in Model.Eligible)
+                        {
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="v-@version.Id" name="documentVersionId" value="@version.Id" />
+                                <label class="form-check-label" for="v-@version.Id">@version.OriginalFileName 第 @version.VersionNumber 版（@version.UploadedAt.ToString("yyyy-MM-dd") 上傳）</label>
+                            </div>
+                        }
+                        <label class="form-label mt-2" for="reason">處置理由</label>
+                        <textarea class="form-control" id="reason" name="reason" maxlength="1000" required></textarea>
+                        <button class="btn btn-outline-danger mt-2" type="submit">申請處置所選佐證</button>
+                    </fieldset>
+                </form>
+            }
+        </div>
+    </section>
+}
+
+@if (Model.Pending.Count > 0)
+{
+    <section class="card mb-3" aria-labelledby="pending-heading">
+        <div class="card-body">
+            <h2 class="h5" id="pending-heading">待核准</h2>
+            <form method="post" asp-page-handler="Decide">
+                <fieldset disabled="@(!Model.HasMfa)">
+                    @foreach (var item in Model.Pending)
+                    {
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="d-@item.Disposition.Id" name="dispositionId" value="@item.Disposition.Id" />
+                            <label class="form-check-label" for="d-@item.Disposition.Id">@item.FileName：@item.Disposition.Reason @(item.Disposition.RequestedBy == Model.ActorId ? "（你申請的，須由另一位管理者核准）" : "")</label>
+                        </div>
+                    }
+                    <p class="workspace-help">核准後檔案不可再下載，也不能從系統復原。</p>
+                    <button class="btn btn-danger" type="submit" name="approve" value="true">核准處置</button>
+                    <button class="btn btn-outline-primary" type="submit" name="approve" value="false">退回申請</button>
+                </fieldset>
+            </form>
+        </div>
+    </section>
+}
+
+@if (Model.Decided.Count > 0)
+{
+    <section class="card mb-3" aria-labelledby="decided-heading">
+        <div class="card-body">
+            <h2 class="h5" id="decided-heading">處置紀錄</h2>
+            <ul>
+                @foreach (var item in Model.Decided)
+                {
+                    <li>@item.Disposition.DecidedAt?.ToString("yyyy-MM-dd") @(item.Disposition.Status == EvidenceDispositionStatus.Approved ? "已核准處置" : "已退回")：@item.FileName（@item.Disposition.Reason）</li>
+                }
+            </ul>
+        </div>
+    </section>
+}

@@ -58,6 +58,8 @@ public sealed class EvidenceDocumentService(
         if (version is null) return OperationResult.NotFound;
         if (version.ScanStatus != MalwareScanStatus.Clean.ToString())
             return OperationResult.Invalid("evidence", "只有通過惡意程式掃描的佐證版本可以連結。");
+        if (await db.EvidenceDispositions.AnyAsync(item => item.DocumentVersionId == version.Id && item.Status != EvidenceDispositionStatus.Rejected, cancellationToken))
+            return OperationResult.Invalid("evidence", "此佐證版本已申請或完成到期處置，不可再連結。");
         if (await ActiveLinks(targetType, targetId).AnyAsync(item => item.DocumentVersionId == version.Id, cancellationToken))
             return OperationResult.Invalid("evidence", "此佐證版本已連結到這筆資料。");
 
@@ -124,7 +126,9 @@ public sealed class EvidenceDocumentService(
     {
         if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.ViewInventory, requireMfa: true)) return null;
         var version = await db.EvidenceDocumentVersions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == documentVersionId, cancellationToken);
-        if (version is null) return null;
+        if (version is null
+            || await db.EvidenceDispositions.AnyAsync(item => item.DocumentVersionId == version.Id && item.Status == EvidenceDispositionStatus.Approved, cancellationToken))
+            return null;
 
         // The access record is committed before any byte is served, so a download can never go unrecorded.
         new AuditWriter(db).Append("evidence.downloaded", VersionResource, version.Id, OrganizationId, context.ActorId, null, null,
@@ -246,7 +250,8 @@ public sealed class EvidenceDocumentService(
             // Identical clean bytes already stored for this organization are reused, never written twice.
             return (null, await store.StoreAsync(OrganizationId, upload.Content!, upload.FileName, upload.ContentType,
                 async sha256 => await db.EvidenceDocumentVersions.AsNoTracking()
-                    .Where(item => item.Sha256 == sha256 && item.ScanStatus == MalwareScanStatus.Clean.ToString())
+                    .Where(item => item.Sha256 == sha256 && item.ScanStatus == MalwareScanStatus.Clean.ToString()
+                        && !db.EvidenceDispositions.Any(disposition => disposition.DocumentVersionId == item.Id && disposition.Status != EvidenceDispositionStatus.Rejected))
                     .OrderBy(item => item.UploadedAt).Select(item => item.ObjectKey).FirstOrDefaultAsync(cancellationToken),
                 cancellationToken));
         }

@@ -84,10 +84,17 @@
                                 <td>@(link.CoverageStart is null && link.CoverageEnd is null ? "未指定" : $"{link.CoverageStart:yyyy-MM-dd} ～ {link.CoverageEnd:yyyy-MM-dd}")</td>
                                 <td><code>@link.Sha256[..12]…</code></td>
                                 <td>
+                                    @if (link.StorageStatus == "Disposed")
+                                    {
+                                        <span class="badge text-bg-secondary">已到期處置，檔案不可下載</span>
+                                    }
+                                    else
+                                    {
                                     <form class="d-inline" method="post" asp-page-handler="Download" asp-route-targetType="@Model.TargetType" asp-route-targetId="@Model.TargetId">
                                         <input type="hidden" name="documentVersionId" value="@link.DocumentVersionId" />
                                         <button class="btn btn-sm btn-outline-primary" type="submit" disabled="@(!Model.CanDownload)">下載</button>
                                     </form>
+                                    }
                                     @if (Model.CanEdit)
                                     {
                                         <form class="d-inline" method="post" asp-page-handler="Unlink" asp-route-targetType="@Model.TargetType" asp-route-targetId="@Model.TargetId">

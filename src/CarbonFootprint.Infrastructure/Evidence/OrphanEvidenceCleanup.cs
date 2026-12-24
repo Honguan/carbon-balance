@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -131,10 +132,14 @@ public sealed partial class OrphanEvidenceCleanup(
         return new(scanned, referencedCount, tooRecent, unknownOrganization, orphaned, deleted);
     }
 
-    /// <summary>The given keys that any organization's records reference; covers every column that stores an object key.</summary>
+    /// <summary>
+    /// The given keys that any organization's records reference; covers every column that stores an object key.
+    /// A version with an approved disposition no longer references its object.
+    /// </summary>
     public static IQueryable<string> ReferencedKeys(CarbonFootprintDbContext db, string[] keys) =>
         db.EvidenceDocumentVersions.IgnoreQueryFilters()
-            .Where(item => keys.Contains(item.ObjectKey)).Select(item => item.ObjectKey)
+            .Where(item => keys.Contains(item.ObjectKey) && !db.EvidenceDispositions.IgnoreQueryFilters()
+                .Any(disposition => disposition.DocumentVersionId == item.Id && disposition.Status == EvidenceDispositionStatus.Approved)).Select(item => item.ObjectKey)
             .Union(db.PcrVersions.IgnoreQueryFilters()
                 .Where(item => keys.Contains(item.OriginalDocumentObjectKey)).Select(item => item.OriginalDocumentObjectKey));
 
