@@ -12,6 +12,8 @@ namespace CarbonFootprint.Infrastructure.Governance;
 public sealed class InventoryProjectService(CarbonFootprintDbContext db, IOperationAuthorizer authorizer, IOrganizationScope scope) : IInventoryProjects
 {
     private const string StageResource = "LifecycleStageDeclaration";
+    private const string ProjectResource = "InventoryProjectVersion";
+    private const int DeclarationMaxLength = 4000;
     private Guid OrganizationId => scope.OrganizationId ?? throw new InvalidOperationException("缺少目前組織範圍。");
 
     public async Task<OperationResult> CreateAsync(OperationContext context, InventoryInput input, CancellationToken cancellationToken)
@@ -26,6 +28,8 @@ public sealed class InventoryProjectService(CarbonFootprintDbContext db, IOperat
         {
             return OperationResult.Invalid("inventory", "請提供有效期間、功能單位與 PCR 版本識別。");
         }
+        var (declarations, declarationErrors) = ReadDeclarations(input.Exclusions, input.Assumptions, input.EstimationReason);
+        if (declarationErrors.Length > 0) return OperationResult.Invalid("inventory", declarationErrors);
         if (input.ProductVersionId == Guid.Empty || input.PcrVersionId == Guid.Empty)
         {
             return OperationResult.Invalid("inventory", "請先建立並選擇產品版本與已發布 PCR 版本。");
@@ -54,7 +58,7 @@ public sealed class InventoryProjectService(CarbonFootprintDbContext db, IOperat
             pcrRuleSet,
             new PcrProjectContext(
                 Guid.Empty, productContext.CategoryCode, input.PeriodEnd, input.FunctionalUnit.Trim(), input.DeclaredUnit.Trim(),
-                input.SystemBoundary.Trim(), input.AllocationMethod.Trim(), defaultStageApplicability, [], input.Exclusions?.Trim() ?? string.Empty),
+                input.SystemBoundary.Trim(), input.AllocationMethod.Trim(), defaultStageApplicability, [], declarations.Exclusions),
             requireCompleteInventory: false);
         if (violations.Count > 0)
         {
@@ -78,9 +82,9 @@ public sealed class InventoryProjectService(CarbonFootprintDbContext db, IOperat
             SystemBoundary = input.SystemBoundary.Trim(),
             AllocationMethod = input.AllocationMethod.Trim(),
             AllocationReason = input.AllocationReason.Trim(),
-            Exclusions = input.Exclusions?.Trim() ?? string.Empty,
-            Assumptions = input.Assumptions?.Trim() ?? string.Empty,
-            EstimationReason = input.EstimationReason?.Trim() ?? string.Empty,
+            Exclusions = declarations.Exclusions,
+            Assumptions = declarations.Assumptions,
+            EstimationReason = declarations.EstimationReason,
             PcrVersionId = pcr.Id,
             PcrVersion = $"{pcr.RegistrationNumber}-v{pcr.VersionNumber}",
             WorkflowStatus = InventoryWorkflowStatus.Draft.ToString(),
@@ -95,7 +99,7 @@ public sealed class InventoryProjectService(CarbonFootprintDbContext db, IOperat
             IsApplicable = defaultStageApplicability[stage],
             Reason = defaultStageApplicability[stage] ? string.Empty : "PCR 規則禁止納入此階段。"
         }));
-        OperationAudit.AppendTracked(db, context, organizationId, "inventory.version.created", "InventoryProjectVersion", projectId);
+        OperationAudit.AppendTracked(db, context, organizationId, "inventory.version.created", ProjectResource, projectId);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -112,13 +116,48 @@ public sealed class InventoryProjectService(CarbonFootprintDbContext db, IOperat
         return OperationResult.Success($"盤查專案第 {nextVersion} 版已建立。", projectId);
     }
 
+    public async Task<OperationResult> UpdateDeclarationsAsync(
+        OperationContext context, Guid projectVersionId, string? exclusions, string? assumptions, string? estimationReason,
+        uint rowVersion, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false)) return OperationResult.Forbidden;
+        var project = await db.InventoryProjectVersions.SingleOrDefaultAsync(item => item.Id == projectVersionId, cancellationToken);
+        if (project is null) return OperationResult.NotFound;
+        if (rowVersion != project.RowVersion) return await StaleAsync(context, "UpdateDeclarations", ProjectResource, project.Id, cancellationToken);
+        if (!InventoryWorkflow.AllowsEditing(Enum.Parse<InventoryWorkflowStatus>(project.WorkflowStatus))) return OperationResult.BadRequest;
+
+        var (declarations, errors) = ReadDeclarations(exclusions, assumptions, estimationReason);
+        if (errors.Length > 0) return OperationResult.Invalid("declarations", errors);
+        var cutoffThresholdPercent = await db.PcrVersions.AsNoTracking()
+            .Where(item => item.Id == project.PcrVersionId).Select(item => item.CutoffThresholdPercent)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (PcrRuleEngine.ValidateExclusions(cutoffThresholdPercent, declarations.Exclusions, project.Id.ToString()) is { } violation)
+        {
+            return OperationResult.Invalid("declarations", $"{violation.Code}：{violation.Message}");
+        }
+
+        project.Exclusions = declarations.Exclusions;
+        project.Assumptions = declarations.Assumptions;
+        project.EstimationReason = declarations.EstimationReason;
+        OperationAudit.AppendTracked(db, context, OrganizationId, "inventory.declarations.changed", ProjectResource, project.Id);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return await StaleAsync(context, "UpdateDeclarations", ProjectResource, project.Id, cancellationToken);
+        }
+        return OperationResult.Success("排除項目、假設與估算理由已更新。", project.Id);
+    }
+
     public async Task<OperationResult> SetStageApplicabilityAsync(
         OperationContext context, Guid stageDeclarationId, bool isApplicable, string? reason, uint rowVersion, CancellationToken cancellationToken)
     {
         if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false)) return OperationResult.Forbidden;
         var declaration = await db.LifecycleStageDeclarations.SingleOrDefaultAsync(item => item.Id == stageDeclarationId, cancellationToken);
         if (declaration is null) return OperationResult.NotFound;
-        if (rowVersion != declaration.RowVersion) return await StaleAsync(context, declaration.Id, cancellationToken);
+        if (rowVersion != declaration.RowVersion) return await StaleAsync(context, "SetStageApplicability", StageResource, declaration.Id, cancellationToken);
         var project = await db.InventoryProjectVersions.SingleAsync(item => item.Id == declaration.InventoryProjectVersionId, cancellationToken);
         if (!InventoryWorkflow.AllowsEditing(Enum.Parse<InventoryWorkflowStatus>(project.WorkflowStatus))) return OperationResult.BadRequest;
 
@@ -149,14 +188,28 @@ public sealed class InventoryProjectService(CarbonFootprintDbContext db, IOperat
         }
         catch (DbUpdateConcurrencyException)
         {
-            return await StaleAsync(context, declaration.Id, cancellationToken);
+            return await StaleAsync(context, "SetStageApplicability", StageResource, declaration.Id, cancellationToken);
         }
         return OperationResult.Success(projectVersionId: project.Id);
     }
 
-    private async Task<OperationResult> StaleAsync(OperationContext context, Guid declarationId, CancellationToken cancellationToken)
+    /// <summary>Trimmed free-text declarations and the reasons they cannot be stored.</summary>
+    private static ((string Exclusions, string Assumptions, string EstimationReason) Values, string[] Errors) ReadDeclarations(
+        string? exclusions, string? assumptions, string? estimationReason)
     {
-        await OperationAudit.RecordStaleRejectionAsync(db, context, OrganizationId, "SetStageApplicability", StageResource, declarationId, cancellationToken);
+        var values = (Exclusions: exclusions?.Trim() ?? string.Empty, Assumptions: assumptions?.Trim() ?? string.Empty,
+            EstimationReason: estimationReason?.Trim() ?? string.Empty);
+        var errors = new[] { ("排除項目與理由", values.Exclusions), ("假設", values.Assumptions), ("估算／替代資料理由", values.EstimationReason) }
+            .Where(field => field.Item2.Length > DeclarationMaxLength)
+            .Select(field => $"{field.Item1}不可超過 {DeclarationMaxLength} 字。")
+            .ToArray();
+        return (values, errors);
+    }
+
+    private async Task<OperationResult> StaleAsync(
+        OperationContext context, string operation, string resourceType, Guid resourceId, CancellationToken cancellationToken)
+    {
+        await OperationAudit.RecordStaleRejectionAsync(db, context, OrganizationId, operation, resourceType, resourceId, cancellationToken);
         return OperationResult.Conflict;
     }
 }

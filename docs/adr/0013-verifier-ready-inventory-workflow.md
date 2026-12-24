@@ -33,7 +33,7 @@ stateDiagram-v2
     Published --> Revoked
 ```
 
-只有 Draft 與 ChangesRequested 可編修受治理輸入（活動、階段、佐證、計算）。其後任何狀態要修正，都必須建立新的盤查版本；Rejected、Revoked、Expired、Superseded 為終止狀態並完整保留。
+只有 Draft 與 ChangesRequested 可編修受治理輸入（活動、階段、排除／假設／估算理由、佐證、計算）。其後任何狀態要修正，都必須建立新的盤查版本；Rejected、Revoked、Expired、Superseded 為終止狀態並完整保留。
 
 ## 角色與權限
 
@@ -49,7 +49,7 @@ stateDiagram-v2
 
 ## 職責分離
 
-審查、核准、記錄發現與查驗要求「獨立」：行為者不得曾對此盤查版本做過編修類稽核動作——建立版本、送審、階段宣告、活動資料、佐證上傳／連結／更換／移除、建立計算（`InventoryWorkflow.IsAuthoringAction`）。判斷依據是稽核紀錄，而非畫面或角色，因此擁有者同時具備編輯與審查權限時，仍不能審查自己編修過的版本。
+審查、核准、記錄發現與查驗要求「獨立」：行為者不得曾對此盤查版本做過編修類稽核動作——建立版本、送審、階段宣告、排除／假設／估算理由修改、活動資料、佐證上傳／連結／更換／移除、建立計算（`InventoryWorkflow.IsAuthoringAction`）。判斷依據是稽核紀錄，而非畫面或角色，因此擁有者同時具備編輯與審查權限時，仍不能審查自己編修過的版本。
 
 ## 審查發現、送審週期與查驗紀錄
 

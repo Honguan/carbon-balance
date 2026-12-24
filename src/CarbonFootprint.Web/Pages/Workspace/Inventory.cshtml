@@ -110,6 +110,17 @@
                                 <a class="ms-2" asp-page="/Review" asp-route-projectVersionId="@inventory.Id">審查、查驗與發布</a>
                                 @if (Model.CanEditData && InventoryWorkflow.AllowsEditing(workflowStatus))
                                 {
+                                    <form class="mt-1 border rounded p-2" id="declarations" method="post" asp-page-handler="UpdateDeclarations" preserve-input-for="UpdateDeclarations-@inventory.Id" asp-route-projectVersionId="@Model.ProjectVersionId">
+                                        <input type="hidden" name="inventoryProjectVersionId" value="@inventory.Id" />
+                                        <input type="hidden" name="rowVersion" value="@inventory.RowVersion" />
+                                        <label class="form-label" for="declaration-exclusions">排除項目與理由</label>
+                                        <textarea class="form-control" id="declaration-exclusions" name="exclusions" maxlength="4000">@inventory.Exclusions</textarea>
+                                        <label class="form-label mt-2" for="declaration-assumptions">假設</label>
+                                        <textarea class="form-control" id="declaration-assumptions" name="assumptions" maxlength="4000">@inventory.Assumptions</textarea>
+                                        <label class="form-label mt-2" for="declaration-estimationReason">估算／替代資料理由</label>
+                                        <textarea class="form-control" id="declaration-estimationReason" name="estimationReason" maxlength="4000">@inventory.EstimationReason</textarea>
+                                        <button class="btn btn-sm btn-outline-secondary mt-1" type="submit">更新排除與假設</button>
+                                    </form>
                                     @foreach (var declaration in Model.StageDeclarations.Where(item => item.InventoryProjectVersionId == inventory.Id))
                                     {
                                         <form class="mt-1 border rounded p-2" method="post" asp-page-handler="SetStageApplicability" preserve-input-for="SetStageApplicability-@declaration.Id" asp-route-projectVersionId="@Model.ProjectVersionId">

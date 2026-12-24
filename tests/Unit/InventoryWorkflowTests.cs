@@ -72,6 +72,7 @@ public sealed class InventoryWorkflowTests
     [InlineData("activity.version.created", true)]
     [InlineData("evidence.uploaded", true)]
     [InlineData("inventory.stage.applicability.changed", true)]
+    [InlineData("inventory.declarations.changed", true)]
     [InlineData("calculation.run.created", true)]
     [InlineData("inventory.submitted", true)]
     [InlineData("inventory.approved", false)]

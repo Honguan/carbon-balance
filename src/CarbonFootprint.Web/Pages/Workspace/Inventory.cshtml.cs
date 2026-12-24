@@ -42,6 +42,17 @@ public sealed class WorkspaceInventoryModel(WorkspaceShell shell, IInventoryProj
                 allocationReason, exclusions, assumptions, estimationReason, pcrVersionId), cancellationToken),
             cancellationToken);
 
+    public async Task<IActionResult> OnPostUpdateDeclarationsAsync(
+        Guid inventoryProjectVersionId,
+        string? exclusions,
+        string? assumptions,
+        string? estimationReason,
+        uint rowVersion,
+        CancellationToken cancellationToken) =>
+        await CompleteAsync(await inventories.UpdateDeclarationsAsync(
+                Operation(), inventoryProjectVersionId, exclusions, assumptions, estimationReason, rowVersion, cancellationToken),
+            cancellationToken, inventoryProjectVersionId);
+
     public async Task<IActionResult> OnPostSetStageApplicabilityAsync(
         Guid stageDeclarationId,
         bool isApplicable,
