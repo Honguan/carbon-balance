@@ -44,17 +44,27 @@ public static class NotificationQuery
         const string returned = nameof(InventoryWorkflowStatus.ChangesRequested);
         var returnedRows = await (from cycle in db.InventoryReviewCycles.AsNoTracking()
                                   join project in projects on cycle.InventoryProjectVersionId equals project.Id
-                                  where cycle.SubmittedBy == userId && cycle.Outcome == returned && project.WorkflowStatus == returned
+                                  where cycle.SubmittedBy == userId && project.WorkflowStatus == returned
                                       && !db.InventoryReviewCycles.Any(later => later.InventoryProjectVersionId == project.Id && later.CycleNumber > cycle.CycleNumber)
                                   select new NotificationRow(NotificationKind.InventoryReturned, project.Id, project.NameZhTw, project.VersionNumber,
                                       cycle.DecisionComment ?? string.Empty, null, cycle.DecidedAt ?? cycle.SubmittedAt)).ToArrayAsync(cancellationToken);
+
+        // A version the verifier returned keeps its approved cycle; the reason and time are those of the verification.
+        var returnedIds = returnedRows.Select(item => item.ProjectVersionId).ToArray();
+        var returnedByVerifier = (await db.InventoryVerifications.AsNoTracking()
+                .Where(item => returnedIds.Contains(item.InventoryProjectVersionId) && item.Conclusion == returned)
+                .Select(item => new { item.InventoryProjectVersionId, item.ConclusionStatement, item.ConcludedAt }).ToArrayAsync(cancellationToken))
+            .GroupBy(item => item.InventoryProjectVersionId).ToDictionary(group => group.Key, group => group.MaxBy(item => item.ConcludedAt)!);
+        returnedRows = returnedRows.Select(row => returnedByVerifier.TryGetValue(row.ProjectVersionId, out var source) && source.ConcludedAt > row.Since
+            ? row with { Detail = source.ConclusionStatement ?? string.Empty, Since = source.ConcludedAt.Value }
+            : row).ToArray();
 
         const string verified = nameof(InventoryWorkflowStatus.Verified);
         const string rejected = nameof(InventoryWorkflowStatus.Rejected);
         var verifications = await (from verification in db.InventoryVerifications.AsNoTracking()
                                    join project in projects on verification.InventoryProjectVersionId equals project.Id
                                    where (verification.VerifierUserId == userId && verification.ConcludedAt == null)
-                                       || (verification.RequestedBy == userId && verification.ConcludedAt != null
+                                       || (verification.RequestedBy == userId && verification.Conclusion == project.WorkflowStatus
                                            && (project.WorkflowStatus == verified
                                                || (project.WorkflowStatus == rejected
                                                    && !projects.Any(newer => newer.ProductId == project.ProductId && newer.CreatedAt > project.CreatedAt))))

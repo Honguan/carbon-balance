@@ -45,6 +45,8 @@ public sealed class ReviewModel(
     public IReadOnlyList<(Guid Id, string Name)> Activities { get; private set; } = [];
     public IReadOnlyList<InventoryReviewFindingRecord> Findings { get; private set; } = [];
     public InventoryVerificationRecord? Verification { get; private set; }
+    /// <summary>Verifications that returned the version earlier, newest first.</summary>
+    public IReadOnlyList<InventoryVerificationRecord> EarlierVerifications { get; private set; } = [];
     public IReadOnlyList<(Guid UserId, string Email)> Verifiers { get; private set; } = [];
     public IReadOnlyDictionary<Guid, string> UserNames { get; private set; } = new Dictionary<Guid, string>();
 
@@ -167,11 +169,13 @@ public sealed class ReviewModel(
 
         Findings = await db.InventoryReviewFindings.AsNoTracking().Where(item => item.InventoryProjectVersionId == project.Id)
             .OrderBy(item => item.CreatedAt).ToArrayAsync(cancellationToken);
-        Verification = await db.InventoryVerifications.AsNoTracking().Where(item => item.InventoryProjectVersionId == project.Id)
-            .OrderByDescending(item => item.RequestedAt).FirstOrDefaultAsync(cancellationToken);
-        if (Verification is not null)
-            Samples = await db.InventoryVerificationSamples.AsNoTracking().Where(item => item.VerificationId == Verification.Id && item.RemovedAt == null)
-                .OrderBy(item => item.CreatedAt).ToArrayAsync(cancellationToken);
+        var verifications = await db.InventoryVerifications.AsNoTracking().Where(item => item.InventoryProjectVersionId == project.Id)
+            .OrderByDescending(item => item.RequestedAt).ToArrayAsync(cancellationToken);
+        Verification = verifications.FirstOrDefault();
+        EarlierVerifications = verifications.Skip(1).ToArray();
+        var verificationIds = verifications.Select(item => item.Id).ToArray();
+        Samples = await db.InventoryVerificationSamples.AsNoTracking().Where(item => verificationIds.Contains(item.VerificationId) && item.RemovedAt == null)
+            .OrderBy(item => item.CreatedAt).ToArrayAsync(cancellationToken);
         Members = (await (from membership in db.OrganizationMemberships.AsNoTracking()
                           join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
                           where membership.RevokedAt == null
@@ -190,7 +194,7 @@ public sealed class ReviewModel(
             .Select(item => (item.UserId, item.Email ?? item.UserId.ToString())).ToArray();
         var userIds = Findings.SelectMany(item => new[] { item.CreatedBy, item.OwnerUserId, item.RespondedBy, item.ResolvedBy })
             .Concat(cycles.SelectMany(item => new[] { item.SubmittedBy, item.DecidedBy }))
-            .Append(Verification?.VerifierUserId).Where(id => id is not null).Select(id => id!.Value).Distinct().ToArray();
+            .Concat(verifications.Select(item => (Guid?)item.VerifierUserId)).Where(id => id is not null).Select(id => id!.Value).Distinct().ToArray();
         UserNames = await db.Users.AsNoTracking().Where(item => userIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.Email ?? item.Id.ToString(), cancellationToken);
         return true;

@@ -54,7 +54,10 @@ public interface IInventoryWorkflow
     /// <summary>Withdraws a sample recorded by mistake; the row stays on record.</summary>
     Task<OperationResult> RemoveSampleAsync(OperationContext context, Guid projectVersionId, Guid sampleId, CancellationToken cancellationToken);
 
-    /// <summary>Concludes the verification; needs at least one recorded sample.</summary>
+    /// <summary>
+    /// Concludes the verification; passing or failing needs at least one recorded sample. ChangesRequested returns the version for correction and
+    /// needs only a reason in the statement; a later verification is a new record.
+    /// </summary>
     Task<OperationResult> ConcludeVerificationAsync(
         OperationContext context, Guid projectVersionId, VerificationConclusion conclusion, uint rowVersion, CancellationToken cancellationToken);
 
