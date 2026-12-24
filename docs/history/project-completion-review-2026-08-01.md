@@ -1,6 +1,6 @@
 # Governance branch review — historical assessment
 
-The original 2026-08-01 weighted completion estimate is superseded by the [release-readiness gates](release/RELEASE_READINESS.md). Percentages and green CI do not establish implementation completeness, domain correctness, production readiness or external acceptance.
+The original 2026-08-01 weighted completion estimate is superseded by the [release-readiness gates](../release/RELEASE_READINESS.md). Percentages and green CI do not establish implementation completeness, domain correctness, production readiness or external acceptance.
 
 ## Current disposition (2026-10-03)
 

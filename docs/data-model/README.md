@@ -29,4 +29,4 @@ Organization
 
 `InventoryProjectVersion` 綁定產品與 PCR 版本；`ActivityData` 保存階段、種類、原始／標準值、來源、分配比例、情境文字與公式輸入。`CalculationRun` 保存 canonical manifest 及版本／來源雜湊，另有明細與摘要 records；不是每次查詢從可變活動列重算歷史報告。
 
-本次只調整快照讀取責任，未變更 schema 或 manifest 格式。BOM 結構、全廠分配分子／分母與產量、可重用使用模式、廢棄處理占比尚未有完整結構化模型；設計與驗收依[產品需求](../04_PRODUCT_REQUIREMENTS.md)，不可把共用活動列視為已涵蓋全部原始需求。
+分配基準與比例由分配池保存。BOM 結構、全廠產量與每宣告單位正規化、可重用使用模式、廢棄處理占比尚未有完整結構化模型；設計與驗收依[產品需求](../04_PRODUCT_REQUIREMENTS.md)，不可把共用活動列視為已涵蓋全部原始需求。

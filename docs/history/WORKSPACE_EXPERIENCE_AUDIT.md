@@ -44,6 +44,6 @@
 
 ## 明確保留的領域缺口
 
-依 [ADR-0007](../adr/0007-lifecycle-workflow-and-snapshot-boundary.md) 與 [既有用途分析](LEGACY_PURPOSE_ANALYSIS.md)，BOM、全廠多產品分配、可重用使用模式、實際處理流向與替代估算情境仍需要受控資料模型及適用 PCR／領域確認。本次沒有把舊版 `/3`、任意平均、未知權重或未確認規則寫入正式計算。
+依 [ADR-0007](../adr/0007-lifecycle-workflow-and-snapshot-boundary.md) 與 [既有用途分析](../architecture/LEGACY_PURPOSE_ANALYSIS.md)，BOM、全廠多產品分配、可重用使用模式、實際處理流向與替代估算情境仍需要受控資料模型及適用 PCR／領域確認。本次沒有把舊版 `/3`、任意平均、未知權重或未確認規則寫入正式計算。
 
 這些是明確的下一階段需求，不以空白模組或假按鈕宣稱完成。本次完成可重現的介面與資料流程缺陷修正，不代表已窮盡所有產品需求、所有角色組合或通過 ISO 認證。

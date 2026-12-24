@@ -2,7 +2,7 @@
 
 碳衡（Carbon Balance）以產品生命週期五階段引導企業蒐集盤查資料、搜尋與選用係數，產生可追溯的 CO₂e 結果、證據附件與稽核匯出，支援後續改善分析。
 
-產品與開發依據：[目前需求](docs/04_PRODUCT_REQUIREMENTS.md)、[目前架構](docs/05_ARCHITECTURE.md)、[old 來源分析](docs/architecture/LEGACY_PURPOSE_ANALYSIS.md)、[實作狀態與缺口](docs/IMPLEMENTATION_STATUS.md)。`docs/planning-baseline` 是歷史規劃；本機 `old/` 保留唯讀來源，不提交原始資料。
+開發前先讀 [AGENTS.md](AGENTS.md)，全部文件見[文件索引](docs/README.md)，目前進度見[實作狀態與缺口](docs/IMPLEMENTATION_STATUS.md)。
 
 > 本專案目前適合本機或封閉測試環境，請勿直接公開到網際網路。Repository 尚未提供 LICENSE。
 
@@ -47,14 +47,17 @@ docker compose ps -a
 正常狀態：
 
 ```text
-migrate    Exited (0)
-postgres   Up (healthy)
-object-storage Up (healthy)
-clamav     Up (healthy)
-web        Up (healthy)
+migrate                    Exited (0)
+factor-sync                Exited (0)
+object-storage-provision   Exited (0)
+postgres                   Up (healthy)
+object-storage             Up (healthy)
+mailpit                    Up (healthy)
+clamav                     Up (healthy)
+web                        Up (healthy)
 ```
 
-`migrate` 是一次性容器，`Exited (0)` 代表正常完成。
+`migrate`、`factor-sync` 與 `object-storage-provision` 是一次性容器，`Exited (0)` 代表正常完成。`factor-sync` 失敗不影響 Web，可稍後重試。
 
 ## 第一次使用
 
@@ -178,8 +181,6 @@ docker compose logs migrate --tail=200
 ### 設定組織 SMTP
 
 登入後開啟工作區的「郵件服務設定」分頁，輸入 SMTP 主機、連接埠、TLS、帳號及寄件人資訊，再寄送測試信驗證。每個組織可使用不同 SMTP；密碼以 ASP.NET Core Data Protection 加密保存，未設定組織值時才使用環境設定的 `Mail` 區段。
-
-工作區各分頁會以局部內容切換，瀏覽器停用 JavaScript 時仍會退回一般完整導覽。
 
 ## 報表與機器可讀匯出
 
