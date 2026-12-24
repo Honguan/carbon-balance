@@ -128,8 +128,9 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         }
         await SeedProjects(1);
         var selected = projects[0];
-        async Task<(WorkspaceModel Page, IActionResult Result, int Queries, double Milliseconds)> Request(
-            Func<WorkspaceModel, Task<IActionResult>>? action = null, Guid? projectId = null, string section = "calculation", Guid? actorId = null)
+        async Task<(T Page, IActionResult Result, int Queries, double Milliseconds)> RequestPage<T>(
+            Func<CarbonFootprintDbContext, WorkspaceShell, IOrganizationScope, T> create, Func<T, Task<IActionResult>>? action, Guid? projectId, Guid? actorId)
+            where T : WorkspacePageModel
         {
             var counter = new QueryCounter();
             await using var requestContext = new CarbonFootprintDbContext(
@@ -142,21 +143,28 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             {
                 User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, (actorId ?? reviewerId).ToString())], "test"))
             };
-            var page = new WorkspaceModel(requestContext, new TestOrganizationScope(organizationId), null!,
-                services.GetRequiredService<UserManager<ApplicationUser>>(), null!, null!,
-                new AllowAuthorization(), null!, null!, null!, InventoryServices.Workflow(requestContext, new AllowAuthorization(), new TestOrganizationScope(organizationId)), InventoryServices.Readiness(requestContext), InventoryServices.Activities(requestContext, new AllowAuthorization(), new TestOrganizationScope(organizationId)), InventoryServices.Organization(requestContext, new AllowAuthorization(), new TestOrganizationScope(organizationId), null!, services.GetRequiredService<UserManager<ApplicationUser>>()), InventoryServices.Products(requestContext, new AllowAuthorization(), new TestOrganizationScope(organizationId)), InventoryServices.Inventories(requestContext, new AllowAuthorization(), new TestOrganizationScope(organizationId)), InventoryServices.Export(requestContext, new AllowAuthorization(), new InventorySnapshotReader(requestContext), provenance))
-            {
-                PageContext = new PageContext { HttpContext = http },
-                TempData = new TempDataDictionary(http, new MemoryTempDataProvider()),
-                Section = section,
-                ProjectVersionId = projectId ?? selected.Id
-            };
+            var scope = new TestOrganizationScope(organizationId);
+            var page = create(requestContext, InventoryServices.Shell(requestContext, new AllowAuthorization(), scope,
+                services.GetRequiredService<UserManager<ApplicationUser>>()), scope);
+            page.PageContext = new PageContext { HttpContext = http };
+            page.TempData = new TempDataDictionary(http, new MemoryTempDataProvider());
+            page.ProjectVersionId = projectId ?? selected.Id;
             var watch = Stopwatch.StartNew();
             var result = await (action?.Invoke(page) ?? page.OnGetAsync(CancellationToken.None));
             watch.Stop();
             Assert.False(requestContext.ChangeTracker.HasChanges());
             return (page, result, counter.Count, watch.Elapsed.TotalMilliseconds);
         }
+        Task<(WorkspaceCalculationModel Page, IActionResult Result, int Queries, double Milliseconds)> Request(
+            Func<WorkspaceCalculationModel, Task<IActionResult>>? action = null, Guid? projectId = null, Guid? actorId = null) =>
+            RequestPage((db, shell, scope) => new WorkspaceCalculationModel(shell, null!,
+                InventoryServices.Workflow(db, new AllowAuthorization(), scope), InventoryServices.Readiness(db),
+                InventoryServices.Export(db, new AllowAuthorization(), new InventorySnapshotReader(db), provenance)), action, projectId, actorId);
+        Task<(WorkspaceInventoryModel Page, IActionResult Result, int Queries, double Milliseconds)> Review(
+            Func<WorkspaceInventoryModel, Task<IActionResult>> action) =>
+            RequestPage((db, shell, scope) => new WorkspaceInventoryModel(shell,
+                InventoryServices.Inventories(db, new AllowAuthorization(), scope),
+                InventoryServices.Workflow(db, new AllowAuthorization(), scope)), action, null, null);
         await Request(); // Warm EF query compilation before measuring.
         var one = await Request();
         Assert.Contains(selected.Id, one.Page.CurrentRunProjectIds);
@@ -168,7 +176,6 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.Equal(selected.Id, Assert.Single(hundred.Page.CurrentRunProjectIds));
         var switched = await Request(projectId: projects[99].Id);
         Assert.Equal(projects[99].Id, Assert.Single(switched.Page.CurrentRunProjectIds));
-        Assert.Empty((await Request(section: "product")).Page.CurrentRunProjectIds);
 
         var activity = await context.ActivityData.SingleAsync(item => item.InventoryProjectVersionId == selected.Id);
         var stage = await context.LifecycleStageDeclarations.SingleAsync(item =>
@@ -212,7 +219,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             selected.WorkflowStatus = "Submitted";
             await context.SaveChangesAsync();
             var rv2 = await CurrentRowVersion();
-            var approval = await Request(page => page.OnPostReviewInventoryAsync(selected.Id,
+            var approval = await Review(page => page.OnPostReviewInventoryAsync(selected.Id,
                 InventoryWorkflowStatus.Approved, "Reviewed", rv2, CancellationToken.None));
             Assert.IsType<PageResult>(approval.Result);
             Assert.False(approval.Page.ModelState.IsValid);
@@ -229,7 +236,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         factor.PublicationStatus = "Withdrawn";
         await context.SaveChangesAsync();
         var rv3 = await CurrentRowVersion();
-        Assert.IsType<RedirectToPageResult>((await Request(page => page.OnPostReviewInventoryAsync(selected.Id,
+        Assert.IsType<RedirectToPageResult>((await Review(page => page.OnPostReviewInventoryAsync(selected.Id,
             InventoryWorkflowStatus.ChangesRequested, "Replace withdrawn factor", rv3, CancellationToken.None))).Result);
         await context.Entry(selected).ReloadAsync();
         Assert.Equal("ChangesRequested", selected.WorkflowStatus);
@@ -239,7 +246,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.IsType<RedirectToPageResult>((await Request(page =>
             page.OnPostSubmitInventoryAsync(selected.Id, rv4, CancellationToken.None), actorId: submitterId)).Result);
         var rv5 = await CurrentRowVersion();
-        Assert.IsType<RedirectToPageResult>((await Request(page => page.OnPostReviewInventoryAsync(selected.Id,
+        Assert.IsType<RedirectToPageResult>((await Review(page => page.OnPostReviewInventoryAsync(selected.Id,
             InventoryWorkflowStatus.Approved, "Reviewed", rv5, CancellationToken.None))).Result);
         await context.Entry(selected).ReloadAsync();
         Assert.Equal("Approved", selected.WorkflowStatus);
@@ -293,7 +300,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         selected.WorkflowStatus = "Submitted";
         await context.SaveChangesAsync();
         var rv7 = await CurrentRowVersion();
-        Assert.IsType<PageResult>((await Request(page => page.OnPostReviewInventoryAsync(selected.Id,
+        Assert.IsType<PageResult>((await Review(page => page.OnPostReviewInventoryAsync(selected.Id,
             InventoryWorkflowStatus.Approved, "Reviewed", rv7, CancellationToken.None))).Result);
         var export = await Request(page => page.OnGetExportExcelAsync(selected.Id, CancellationToken.None));
         Assert.Equal(StatusCodes.Status409Conflict, Assert.IsType<ObjectResult>(export.Result).StatusCode);
@@ -544,23 +551,27 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
             .Services.BuildServiceProvider();
         var http = new DefaultHttpContext();
         var permissions = new AllowAuthorization();
-        var workspace = new WorkspaceModel(context, new TestOrganizationScope(organizationId), null!,
-            identityServices.GetRequiredService<UserManager<ApplicationUser>>(), null!, null!,
-            permissions, null!, null!, null!, InventoryServices.Workflow(context, permissions, new TestOrganizationScope(organizationId)), InventoryServices.Readiness(context), InventoryServices.Activities(context, permissions, new TestOrganizationScope(organizationId)), InventoryServices.Organization(context, permissions, new TestOrganizationScope(organizationId), null!, identityServices.GetRequiredService<UserManager<ApplicationUser>>()), InventoryServices.Products(context, permissions, new TestOrganizationScope(organizationId)), InventoryServices.Inventories(context, permissions, new TestOrganizationScope(organizationId)), InventoryServices.Export(context, permissions, reader, CalculationBuildProvenance.Create("snapshot-test", new string('c', 40))))
+        var scope = new TestOrganizationScope(organizationId);
+        var shell = InventoryServices.Shell(context, permissions, scope, identityServices.GetRequiredService<UserManager<ApplicationUser>>());
+        T Attach<T>(T page) where T : WorkspacePageModel
         {
-            PageContext = new PageContext { HttpContext = http },
-            TempData = new TempDataDictionary(http, new MemoryTempDataProvider()),
-            Section = "lifecycle",
-            Stage = "raw-material",
-            ProjectVersionId = project.Id
-        };
+            page.PageContext = new PageContext { HttpContext = http };
+            page.TempData = new TempDataDictionary(http, new MemoryTempDataProvider());
+            page.ProjectVersionId = project.Id;
+            return page;
+        }
+        var workspace = Attach(new WorkspaceLifecycleModel(shell, InventoryServices.Activities(context, permissions, scope)) { Stage = "raw-material" });
+        var inventoryPage = Attach(new WorkspaceInventoryModel(shell, InventoryServices.Inventories(context, permissions, scope),
+            InventoryServices.Workflow(context, permissions, scope)));
+        var calculationPage = Attach(new WorkspaceCalculationModel(shell, null!, InventoryServices.Workflow(context, permissions, scope),
+            InventoryServices.Readiness(context), InventoryServices.Export(context, permissions, reader, CalculationBuildProvenance.Create("snapshot-test", new string('c', 40)))));
         workspace.ProjectVersionId = Guid.NewGuid();
         Assert.IsType<NotFoundResult>(await workspace.OnGetAsync(CancellationToken.None));
         workspace.ProjectVersionId = project.Id;
         workspace.ActivityId = Guid.NewGuid();
         Assert.IsType<NotFoundResult>(await workspace.OnGetAsync(CancellationToken.None));
         workspace.ActivityId = null;
-        Task<IActionResult> CorrectActivity(WorkspaceModel page, Guid id) => page.OnPostAddActivityAsync(project.Id, LifecycleStage.RawMaterial,
+        Task<IActionResult> CorrectActivity(WorkspaceLifecycleModel page, Guid id) => page.OnPostAddActivityAsync(project.Id, LifecycleStage.RawMaterial,
             ActivityDataKind.Material, "Corrected", "", "supplier", "equipment", "", "source", "",
             "provider", "", "method", "", "corrected-source", 2m, null, null, null, null, null,
             "kg", "kg", factor.Id, 0.5m, false, "", "primary", CancellationToken.None, id);
@@ -580,8 +591,9 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         var foreignOrganizationId = Guid.NewGuid();
         await using (var foreignContext = CreateContext(foreignOrganizationId))
         {
-            var foreignWorkspace = new WorkspaceModel(foreignContext, new TestOrganizationScope(foreignOrganizationId),
-                null!, identityServices.GetRequiredService<UserManager<ApplicationUser>>(), null!, null!, new AllowAuthorization(), null!, null!, null!, InventoryServices.Workflow(foreignContext, new AllowAuthorization(), new TestOrganizationScope(foreignOrganizationId)), InventoryServices.Readiness(foreignContext), InventoryServices.Activities(foreignContext, new AllowAuthorization(), new TestOrganizationScope(foreignOrganizationId)), InventoryServices.Organization(foreignContext, new AllowAuthorization(), new TestOrganizationScope(foreignOrganizationId), null!, identityServices.GetRequiredService<UserManager<ApplicationUser>>()), InventoryServices.Products(foreignContext, new AllowAuthorization(), new TestOrganizationScope(foreignOrganizationId)), InventoryServices.Inventories(foreignContext, new AllowAuthorization(), new TestOrganizationScope(foreignOrganizationId)), InventoryServices.Export(foreignContext, new AllowAuthorization(), new InventorySnapshotReader(foreignContext), CalculationBuildProvenance.Create("snapshot-test", new string('c', 40))))
+            var foreignWorkspace = new WorkspaceLifecycleModel(
+                InventoryServices.Shell(foreignContext, new AllowAuthorization(), new TestOrganizationScope(foreignOrganizationId), identityServices.GetRequiredService<UserManager<ApplicationUser>>()),
+                InventoryServices.Activities(foreignContext, new AllowAuthorization(), new TestOrganizationScope(foreignOrganizationId)))
             {
                 PageContext = new PageContext { HttpContext = new DefaultHttpContext() }
             };
@@ -605,7 +617,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.Empty((await reader.ReadAsync(project.Id, CancellationToken.None)).Activities);
         for (var expectedVersion = 2; expectedVersion <= 3; expectedVersion++)
         {
-            Assert.IsType<RedirectToPageResult>(await workspace.OnPostCreateInventoryAsync(productVersion.Id,
+            Assert.IsType<RedirectToPageResult>(await inventoryPage.OnPostCreateInventoryAsync(productVersion.Id,
                 project.PeriodStart, project.PeriodEnd, "next inventory", "kg", "cradle-to-grave",
                 "mass", "test allocation", "none", "none", "none", pcr.Id, CancellationToken.None));
             Assert.Equal(expectedVersion, await context.InventoryProjectVersions
@@ -617,7 +629,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         Assert.True(await context.EvidenceDocumentVersions.AnyAsync(item => item.Id == evidence.Id));
         await reports.OnGetAsync(CancellationToken.None);
         Assert.Equal(6, reports.PcrRulesByRunId[run.Id].RoundingDecimalPlaces);
-        var excel = Assert.IsType<FileContentResult>(await workspace.OnGetExportExcelAsync(project.Id, CancellationToken.None, run.Id));
+        var excel = Assert.IsType<FileContentResult>(await calculationPage.OnGetExportExcelAsync(project.Id, CancellationToken.None, run.Id));
         using (var archive = new ZipArchive(new MemoryStream(excel.FileContents)))
         {
             using var sheet = new StreamReader(archive.GetEntry("xl/worksheets/sheet2.xml")!.Open());
@@ -665,7 +677,7 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
                     () => reports.OnPostEvidenceIndexCsvAsync(precisionRun.Id, CancellationToken.None),
                     () => reports.OnPostManifestAsync(precisionRun.Id, CancellationToken.None),
                     () => archiveReport.OnGetAsync(precisionRun.Id, CancellationToken.None),
-                    () => workspace.OnGetExportExcelAsync(project.Id, CancellationToken.None, precisionRun.Id)
+                    () => calculationPage.OnGetExportExcelAsync(project.Id, CancellationToken.None, precisionRun.Id)
                 ];
                 foreach (var export in exports)
                 {

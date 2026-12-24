@@ -50,17 +50,19 @@ public sealed class AuditMutationPathTests
             var mailPolicy = new SmtpEgressPolicy(new MailOptions(), false, (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("8.8.8.8") }));
             var emailSender = new SmtpEmailSender(Microsoft.Extensions.Options.Options.Create(new MailOptions()), db, new Scope(organizationId),
                 new EphemeralDataProtectionProvider(), mailPolicy, new HttpContextAccessor());
-            var page = new WorkspaceModel(db, new Scope(organizationId), null!,
-                services.GetRequiredService<UserManager<ApplicationUser>>(), null!, null!,
-                new AllowedAuthorization(), null!, null!, null!, InventoryServices.Workflow(db, new AllowedAuthorization(), new Scope(organizationId)), InventoryServices.Readiness(db), InventoryServices.Activities(db, new AllowedAuthorization(), new Scope(organizationId)), InventoryServices.Organization(db, new AllowedAuthorization(), new Scope(organizationId), emailSender, services.GetRequiredService<UserManager<ApplicationUser>>()), InventoryServices.Products(db, new AllowedAuthorization(), new Scope(organizationId)), InventoryServices.Inventories(db, new AllowedAuthorization(), new Scope(organizationId)), InventoryServices.Export(db, new AllowedAuthorization(), new InventorySnapshotReader(db), CalculationBuildProvenance.Create("audit-fixture", new string('a', 40))))
+            var shell = InventoryServices.Shell(db, new AllowedAuthorization(), new Scope(organizationId), services.GetRequiredService<UserManager<ApplicationUser>>());
+            var products = InventoryServices.Products(db, new AllowedAuthorization(), new Scope(organizationId));
+            T Attach<T>(T page) where T : WorkspacePageModel
             {
-                PageContext = new PageContext { HttpContext = http },
-                TempData = new TempDataDictionary(http, new FixtureTempData())
-            };
+                page.PageContext = new PageContext { HttpContext = http };
+                page.TempData = new TempDataDictionary(http, new FixtureTempData());
+                return page;
+            }
             Task<IActionResult> Invoke() => operation == "product"
-                ? page.OnPostCreateProductAsync("Audited product", "fixture", facilityId, default)
-                : page.OnPostSaveMailSettingsAsync("smtp.example.test", 587, true, "login-secret@example.test",
-                    "password-secret-sentinel", "sender-secret@example.test", "sender-secret-name", 0, default);
+                ? Attach(new WorkspaceProductModel(shell, products)).OnPostCreateProductAsync("Audited product", "fixture", facilityId, default)
+                : Attach(new WorkspaceModel(shell, null!, null!, InventoryServices.Organization(db, new AllowedAuthorization(), new Scope(organizationId), emailSender, services.GetRequiredService<UserManager<ApplicationUser>>()), products))
+                    .OnPostSaveMailSettingsAsync("smtp.example.test", 587, true, "login-secret@example.test",
+                        "password-secret-sentinel", "sender-secret@example.test", "sender-secret-name", 0, default);
             if (rejectAudit) await Assert.ThrowsAsync<DbUpdateException>(Invoke);
             else Assert.IsType<RedirectToPageResult>(await Invoke());
         }

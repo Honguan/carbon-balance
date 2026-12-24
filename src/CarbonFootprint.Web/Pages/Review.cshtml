@@ -38,7 +38,7 @@
     {
         <p class="text-warning" id="independence-notice">您曾建立或編修此版本；依職責分離原則，不能審查、核准或查驗它。</p>
     }
-    <a asp-page="/Workspace" asp-route-section="results" asp-route-projectVersionId="@Model.ProjectVersionId">返回計算與結果</a>
+    <a asp-page="/Workspace" asp-route-section="calculation" asp-route-projectVersionId="@Model.ProjectVersionId">返回計算與結果</a>
 </header>
 
 @if (!string.IsNullOrWhiteSpace(Model.StatusMessage))

@@ -38,32 +38,28 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
         var projectIds = await SeedAsync(organizationId, reviewerId);
         var selected = projectIds[^1]; // newest project; the picker lists the newest 100 first
 
-        var governance = await LoadAsync(organizationId, reviewerId, "governance", selected);
+        var governance = await LoadAsync(organizationId, reviewerId, selected, Organization);
         Assert.InRange(governance.Queries, 1, 14);
-        Assert.Empty(governance.Page.Activities);
-        Assert.Empty(governance.Page.Factors);
-        Assert.Empty(governance.Page.EvidenceFiles);
         Assert.Equal(ProjectCount, governance.Page.InventoryProjectTotal);
         Assert.Equal(CarbonFootprint.Web.Services.WorkspaceQueries.MaxListedProjects, governance.Page.InventoryProjects.Count);
         Assert.Contains(selected, governance.Page.InventoryProjects.Select(item => item.Id));
 
         // A project outside the newest 100 is still reachable when requested explicitly.
-        var oldest = await LoadAsync(organizationId, reviewerId, "governance", projectIds[0]);
+        var oldest = await LoadAsync(organizationId, reviewerId, projectIds[0], Organization);
         Assert.Equal(projectIds[0], oldest.Page.ProjectVersionId);
         Assert.Contains(projectIds[0], oldest.Page.InventoryProjects.Select(item => item.Id));
 
-        var factors = await LoadAsync(organizationId, reviewerId, "factors", selected);
+        var factors = await LoadAsync(organizationId, reviewerId, selected, (_, shell) => Factors(shell));
         Assert.InRange(factors.Queries, 1, 20);
         Assert.Equal(CarbonFootprint.Web.Services.WorkspaceQueries.FactorPageSize, factors.Page.Factors.Count);
         Assert.Equal(FactorCount, factors.Page.FactorTotal);
         Assert.Equal(FactorCount / CarbonFootprint.Web.Services.WorkspaceQueries.FactorPageSize, factors.Page.FactorPageCount);
-        Assert.Empty(factors.Page.Activities);
-        var second = await LoadAsync(organizationId, reviewerId, "factors", selected, factorPage: 2);
+        var second = await LoadAsync(organizationId, reviewerId, selected, (_, shell) => Factors(shell, page: 2));
         Assert.Empty(factors.Page.Factors.Select(item => item.Id).Intersect(second.Page.Factors.Select(item => item.Id)));
-        var searched = await LoadAsync(organizationId, reviewerId, "factors", selected, factorQuery: "Needle_%");
+        var searched = await LoadAsync(organizationId, reviewerId, selected, (_, shell) => Factors(shell, query: "Needle_%"));
         Assert.Equal(1, searched.Page.FactorTotal);
 
-        var lifecycle = await LoadAsync(organizationId, reviewerId, "lifecycle", selected, stage: "raw-material");
+        var lifecycle = await LoadAsync(organizationId, reviewerId, selected, (_, shell) => new WorkspaceLifecycleModel(shell, null!) { Stage = "raw-material" });
         Assert.InRange(lifecycle.Queries, 1, 25);
         Assert.Equal(ActivitiesPerProject, lifecycle.Page.Activities.Count);
         Assert.All(lifecycle.Page.Activities, item => Assert.Equal(selected, item.InventoryProjectVersionId));
@@ -71,20 +67,28 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
         Assert.True(lifecycle.Page.SelectableFactorTotal > lifecycle.Page.SelectableFactors.Count);
         Assert.True(lifecycle.Page.ReferencedFactors.Count <= ActivitiesPerProject);
         Assert.All(lifecycle.Page.EvidenceFiles, item => Assert.Contains(item.TargetId, lifecycle.Page.Activities.Select(a => a.Id)));
-        Assert.Empty(lifecycle.Page.Factors);
 
-        var calculation = await LoadAsync(organizationId, reviewerId, "calculation", selected);
+        var calculation = await LoadAsync(organizationId, reviewerId, selected,
+            (db, shell) => new WorkspaceCalculationModel(shell, null!, null!, InventoryServices.Readiness(db), null!));
         Assert.InRange(calculation.Queries, 1, 40);
-        Assert.Empty(calculation.Page.Activities);
         Assert.Equal(1, calculation.Page.SavedStageCount);
         Assert.NotNull(calculation.Page.Readiness);
 
-        foreach (var (name, result) in new[] { ("governance", governance), ("factors", factors), ("lifecycle", lifecycle), ("calculation", calculation) })
+        foreach (var (name, result) in new[]
+        {
+            ("governance", (governance.Queries, governance.Milliseconds)), ("factors", (factors.Queries, factors.Milliseconds)),
+            ("lifecycle", (lifecycle.Queries, lifecycle.Milliseconds)), ("calculation", (calculation.Queries, calculation.Milliseconds))
+        })
         {
             output.WriteLine($"{name}: {result.Queries} queries, {result.Milliseconds:F0} ms");
             Assert.True(result.Milliseconds < LatencyBudgetMilliseconds, $"{name} took {result.Milliseconds:F0} ms (budget {LatencyBudgetMilliseconds:F0} ms).");
         }
     }
+
+    private static WorkspaceModel Organization(CarbonFootprintDbContext db, WorkspaceShell shell) => new(shell, null!, null!, null!, null!);
+
+    private static WorkspaceFactorsModel Factors(WorkspaceShell shell, int page = 1, string? query = null) =>
+        new(shell, null!, null!) { FactorPage = page, FactorQuery = query };
 
     private static async Task<List<Guid>> SeedAsync(Guid organizationId, Guid reviewerId)
     {
@@ -198,8 +202,8 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
         return projectIds;
     }
 
-    private static async Task<(WorkspaceModel Page, int Queries, double Milliseconds)> LoadAsync(
-        Guid organizationId, Guid actorId, string section, Guid projectId, string? stage = null, int factorPage = 1, string? factorQuery = null)
+    private static async Task<(T Page, int Queries, double Milliseconds)> LoadAsync<T>(
+        Guid organizationId, Guid actorId, Guid projectId, Func<CarbonFootprintDbContext, WorkspaceShell, T> create) where T : WorkspacePageModel
     {
         var counter = new QueryCounter();
         await using var db = new CarbonFootprintDbContext(
@@ -210,20 +214,10 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, actorId.ToString())], "test"))
         };
-        var authorization = new AllowAll();
-        var page = new WorkspaceModel(db, new Scope(organizationId), null!,
-            services.GetRequiredService<UserManager<ApplicationUser>>(), null!, null!,
-            authorization, null!, null!, null!,
-            InventoryServices.Workflow(db, authorization, new Scope(organizationId)), InventoryServices.Readiness(db), InventoryServices.Activities(db, authorization, new Scope(organizationId)), InventoryServices.Organization(db, authorization, new Scope(organizationId), null!, services.GetRequiredService<UserManager<ApplicationUser>>()), InventoryServices.Products(db, authorization, new Scope(organizationId)), InventoryServices.Inventories(db, authorization, new Scope(organizationId)), InventoryServices.Export(db, authorization, new InventorySnapshotReader(db), CalculationBuildProvenance.Create("scope-test", new string('c', 40))))
-        {
-            PageContext = new PageContext { HttpContext = http },
-            TempData = new TempDataDictionary(http, new NoTempData()),
-            Section = section,
-            Stage = stage,
-            ProjectVersionId = projectId,
-            FactorPage = factorPage,
-            FactorQuery = factorQuery
-        };
+        var page = create(db, InventoryServices.Shell(db, new AllowAll(), new Scope(organizationId), services.GetRequiredService<UserManager<ApplicationUser>>()));
+        page.PageContext = new PageContext { HttpContext = http };
+        page.TempData = new TempDataDictionary(http, new NoTempData());
+        page.ProjectVersionId = projectId;
         await page.OnGetAsync(default); // warm-up compiles the queries so the measured run is steady-state
         counter.Reset();
         var watch = Stopwatch.StartNew();

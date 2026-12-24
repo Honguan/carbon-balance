@@ -278,6 +278,137 @@
         "productTotal": 15,
         "readinessBlocking": ["RDY-EVIDENCE-INTEGRITY", "RDY-EVIDENCE-MISSING"]
       }
+    },
+    {
+      "id": "GC-013",
+      "title": "質量分配池：三個產品共用電力，本產品依質量分攤",
+      "covers": ["allocation-pool"],
+      "applicableStages": ["RawMaterial", "Manufacturing"],
+      "factors": [
+        { "key": "grid", "version": 1, "value": 0.5, "denominator": "kWh", "datasetVersion": "ds-2026" },
+        { "key": "steel", "version": 1, "value": 2, "denominator": "kg", "datasetVersion": "ds-2026" }
+      ],
+      "allocationPools": [
+        { "key": "plant", "method": "Mass", "basisUnit": "kg", "bases": { "this": 300, "sibling-a": 500, "sibling-b": 200 } }
+      ],
+      "activities": [
+        { "key": "shared", "stage": "Manufacturing", "kind": "Energy", "factor": "grid", "rawValue": 1200, "rawUnit": "kWh", "canonicalUnit": "kWh", "pool": "plant" },
+        { "key": "direct", "stage": "RawMaterial", "kind": "Material", "factor": "steel", "rawValue": 10, "rawUnit": "kg", "canonicalUnit": "kg" }
+      ],
+      "derivation": "基準總和=300+500+200=1000；比例=0.3、0.5、0.2，合計 1；共用電力=1200×0.5×0.3=180；直接材料=10×2=20；總計=200",
+      "expected": {
+        "lines": [
+          { "activity": "shared", "canonicalValue": 1200, "emissions": 180 },
+          { "activity": "direct", "canonicalValue": 10, "emissions": 20 }
+        ],
+        "stages": { "RawMaterial": 20, "Manufacturing": 180, "Distribution": 0, "Use": 0, "EndOfLife": 0 },
+        "productTotal": 200,
+        "shares": { "plant": { "this": 0.3, "sibling-a": 0.5, "sibling-b": 0.2 } }
+      }
+    },
+    {
+      "id": "GC-014",
+      "title": "經濟分配池：無法整除的比例取 15 位小數",
+      "covers": ["allocation-pool", "rounding-precision"],
+      "applicableStages": ["Manufacturing"],
+      "factors": [{ "key": "grid", "version": 1, "value": 0.5, "denominator": "kWh", "datasetVersion": "ds-2026" }],
+      "allocationPools": [
+        { "key": "revenue", "method": "Economic", "basisUnit": "TWD", "currency": "TWD", "valuationPeriod": "2026", "evidenceReference": "fixture-price-list", "bases": { "this": 2000, "co-product": 1000 } }
+      ],
+      "activities": [
+        { "key": "shared", "stage": "Manufacturing", "kind": "Energy", "factor": "grid", "rawValue": 900, "rawUnit": "kWh", "canonicalUnit": "kWh", "pool": "revenue" }
+      ],
+      "derivation": "2000÷3000=0.666666666666667、1000÷3000=0.333333333333333（15 位），合計 1；900×0.5=450；450×0.666666666666667=300.00000000000015",
+      "expected": {
+        "lines": [{ "activity": "shared", "canonicalValue": 900, "emissions": 300.00000000000015 }],
+        "stages": { "RawMaterial": 0, "Manufacturing": 300.00000000000015, "Distribution": 0, "Use": 0, "EndOfLife": 0 },
+        "productTotal": 300.00000000000015,
+        "shares": { "revenue": { "this": 0.666666666666667, "co-product": 0.333333333333333 } }
+      }
+    },
+    {
+      "id": "GC-015",
+      "title": "公路－海運－冷藏公路運輸鏈：裝載率、空回與冷藏只記錄，不重複套用",
+      "covers": ["transport-chain"],
+      "applicableStages": ["Distribution"],
+      "factors": [
+        { "key": "truck", "version": 1, "value": 0.1, "denominator": "tonne-km", "datasetVersion": "ds-2026" },
+        { "key": "ship", "version": 1, "value": 0.01, "denominator": "tonne-km", "datasetVersion": "ds-2026" },
+        { "key": "reefer", "version": 1, "value": 0.2, "denominator": "tonne-km", "datasetVersion": "ds-2026" }
+      ],
+      "activities": [
+        {
+          "key": "leg1", "stage": "Distribution", "kind": "DistributionTransport", "factor": "truck", "distanceKm": 40, "weightKg": 2500, "canonicalUnit": "tonne-km",
+          "transportLeg": { "chainName": "export", "sequence": 1, "origin": "factory", "destination": "port A", "mode": "Road", "vehicleClass": "26 t truck", "distanceSource": "map route", "loadFactor": 0.6, "emptyReturnRatio": 0.5 }
+        },
+        {
+          "key": "leg2", "stage": "Distribution", "kind": "DistributionTransport", "factor": "ship", "distanceKm": 800, "weightKg": 2500, "canonicalUnit": "tonne-km",
+          "transportLeg": { "chainName": "export", "sequence": 2, "origin": "port A", "destination": "port B", "mode": "Sea", "vehicleClass": "container ship", "distanceSource": "carrier schedule" }
+        },
+        {
+          "key": "leg3", "stage": "Distribution", "kind": "DistributionTransport", "factor": "reefer", "distanceKm": 60, "weightKg": 2500, "canonicalUnit": "tonne-km",
+          "transportLeg": { "chainName": "export", "sequence": 3, "origin": "port B", "destination": "warehouse", "mode": "Road", "vehicleClass": "reefer truck", "distanceSource": "waybill", "refrigerated": true }
+        }
+      ],
+      "derivation": "40×2500÷1000=100 tkm，×0.1=10；800×2500÷1000=2000，×0.01=20；60×2500÷1000=150，×0.2=30；整鏈=配送=總計=60",
+      "expected": {
+        "lines": [
+          { "activity": "leg1", "canonicalValue": 100, "emissions": 10 },
+          { "activity": "leg2", "canonicalValue": 2000, "emissions": 20 },
+          { "activity": "leg3", "canonicalValue": 150, "emissions": 30 }
+        ],
+        "stages": { "RawMaterial": 0, "Manufacturing": 0, "Distribution": 60, "Use": 0, "EndOfLife": 0 },
+        "productTotal": 60,
+        "chains": { "export": 60 }
+      }
+    },
+    {
+      "id": "GC-016",
+      "title": "資料品質評分與不確定度區間：含分配、未評估活動與下限為零",
+      "covers": ["uncertainty", "data-quality"],
+      "applicableStages": ["RawMaterial", "Manufacturing"],
+      "factors": [
+        { "key": "resin", "version": 1, "value": 2, "denominator": "kg", "datasetVersion": "ds-2026" },
+        { "key": "grid", "version": 1, "value": 0.5, "denominator": "kWh", "datasetVersion": "ds-2026" },
+        { "key": "ink", "version": 1, "value": 1, "denominator": "kg", "datasetVersion": "ds-2026" }
+      ],
+      "activities": [
+        {
+          "key": "a", "stage": "RawMaterial", "kind": "Material", "factor": "resin", "rawValue": 100, "rawUnit": "kg", "canonicalUnit": "kg", "allocation": 0.5,
+          "quality": { "reliability": 1, "completeness": 2, "temporal": 2, "geographical": 1, "technological": 3, "category": "SupplierSpecific", "activityUncertainty": 0.1, "factorUncertainty": 0.2 }
+        },
+        {
+          "key": "b", "stage": "Manufacturing", "kind": "Energy", "factor": "grid", "rawValue": 40, "rawUnit": "kWh", "canonicalUnit": "kWh",
+          "quality": { "reliability": 1, "completeness": 1, "temporal": 1, "geographical": 1, "technological": 1, "category": "Measured", "activityUncertainty": 0.05 }
+        },
+        { "key": "c", "stage": "RawMaterial", "kind": "Material", "factor": "ink", "rawValue": 10, "rawUnit": "kg", "canonicalUnit": "kg" },
+        {
+          "key": "d", "stage": "RawMaterial", "kind": "Material", "factor": "resin", "rawValue": 5, "rawUnit": "kg", "canonicalUnit": "kg",
+          "quality": { "reliability": 5, "completeness": 5, "temporal": 5, "geographical": 5, "technological": 4, "category": "Proxy", "activityUncertainty": 1, "factorUncertainty": 1 }
+        }
+      ],
+      "derivation": "a：100×2×0.5=100，下限 90×1.6×0.5=72，上限 110×2.4×0.5=132；b：40×0.5=20，下限 38×0.5=19，上限 42×0.5=21；c 未評估：10×1=10，上下限同值；d：5×2=10，下限 0，上限 10×4=40。總計=140，下限=72+19+10+0=101，上限=132+21+10+40=203。分數：a=9÷5=1.8、b=5÷5=1、d=24÷5=4.8。占比：100÷140=0.714286、20÷140=0.142857、10÷140=0.071429（6 位）。範圍寬度：a=60、d=40、b=2、c=0",
+      "expected": {
+        "lines": [
+          { "activity": "a", "canonicalValue": 100, "emissions": 100 },
+          { "activity": "b", "canonicalValue": 40, "emissions": 20 },
+          { "activity": "c", "canonicalValue": 10, "emissions": 10 },
+          { "activity": "d", "canonicalValue": 5, "emissions": 10 }
+        ],
+        "stages": { "RawMaterial": 120, "Manufacturing": 20, "Distribution": 0, "Use": 0, "EndOfLife": 0 },
+        "productTotal": 140,
+        "uncertainty": {
+          "low": 101,
+          "high": 203,
+          "byContribution": [
+            { "activity": "a", "low": 72, "high": 132, "score": 1.8 },
+            { "activity": "d", "low": 0, "high": 40, "score": 4.8 },
+            { "activity": "b", "low": 19, "high": 21, "score": 1 },
+            { "activity": "c", "low": 10, "high": 10 }
+          ],
+          "shareByCategory": { "SupplierSpecific": 0.714286, "Measured": 0.142857, "Unassessed": 0.071429, "Proxy": 0.071429 }
+        }
+      }
     }
   ]
 }

@@ -1,6 +1,6 @@
 # 實作狀態與原始目的對照
 
-更新日期：2026-10-03
+更新日期：2026-12-24
 
 目前以[產品需求](04_PRODUCT_REQUIREMENTS.md)及[技術架構](05_ARCHITECTURE.md)為有效入口。[發布成熟度與證據閘門](release/RELEASE_READINESS.md)是唯一發布就緒判定入口；以下只列目前已實作範圍，不以 Phase、測試數或歷史 RC 記錄宣告整體需求完成。2026-10-03 使用者確認尚無領域簽核／人工 UAT，先完成工程修正與預發布。
 
@@ -8,13 +8,13 @@
 |---|---|---|
 | 0 | 基線已建立；授權與外部來源決策待確認 | 規劃基線、舊 ZIP checksum、187 筆唯讀來源清單、ADR 與治理 |
 | 1 | 骨架與垂直流程已建立；不代表完整產品完成 | .NET 10 modular monolith、PostgreSQL、EF migrations、Docker Compose、合成 Golden Vertical Slice |
-| 2 | 身分／租戶修補已合併；目標版本仍須重驗，SMTP #47 待完成 | Identity、長密語／常見密碼拒絕、recovery、TOTP／recovery code、session、auth throttling、組織與角色治理 |
-| 3 | 部分實作；PCR 規則 #21 已完成（PR #81），全球係數 #27 未整合 | 版本化單位／alias／複合單位、PCR／係數治理、staging 匯入 |
-| 4 | 部分實作；allocation #24、transport #26、#58 待完成 | 五階段活動、適用性、供應商／情境、估算、基本資料品質、多文件版本化佐證鏈（SHA-256／ClamAV 版本／S3 去重／保存鎖定，#28） |
-| 5 | 部分實作；品質／不確定性 #23、公式 #25 待完成；#57 工程參考套件 `golden-suite-v1` 已建立，待領域簽核 | decimal、受控換算、基本分配、canonical manifest/hash、不可變 run、lineage/diff |
-| 6 | 部分實作；readiness #22 已完成（PR #81），查驗工作流 #29、封存包與影響分析 #30 已實作（待合併），稽核 #54 待完成 | 集中狀態表、職責分離、審查發現與送審週期、外部查驗（Verifier 角色）、發布／取代／過期／撤銷、CSV、Evidence index、manifest、HTML 報告與 audit |
-| 7 | 係數 staging 已實作；活動批次匯入 #60 已實作（待合併）；歷史案例領域對帳待完成 | Legacy raw／staging／validate／conflict、checksum、防重、CLI、映射與差異分類 |
-| 8 | 部分工程驗證；readiness #56、安全 #58、發布 #59、正式環境與外部 UAT 閘門未完成 | threat model、CI／SBOM、環境範例、runbooks、遷移／備份還原、效能與 WCAG 基礎稽核 |
+| 2 | 身分／租戶修補已合併；目標版本仍須重驗；SMTP #47 已合併，正式 relay 待驗證 | Identity、長密語／常見密碼拒絕、recovery、TOTP／recovery code、session、auth throttling、組織與角色治理 |
+| 3 | 部分實作；PCR 規則 #21 已完成（PR #81），全球係數主目錄 #27 已合併（部分實作，移除語意待領域確認） | 版本化單位／alias／複合單位、PCR／係數治理、staging 匯入 |
+| 4 | 部分實作；allocation #24、transport #26、#58 已合併，方法規則待領域確認 | 五階段活動、適用性、供應商／情境、估算、基本資料品質、多文件版本化佐證鏈（SHA-256／ClamAV 版本／S3 去重／保存鎖定，#28） |
+| 5 | 部分實作；品質／不確定性 #23、公式目錄 #25 已合併，權重與新類別公式待領域確認；#57 工程參考套件 `golden-suite-v1` 已建立，待領域簽核 | decimal、受控換算、基本分配、canonical manifest/hash、不可變 run、lineage/diff |
+| 6 | 部分實作；readiness #22 已完成（PR #81），查驗工作流 #29、封存包與影響分析 #30、交易內稽核 #54 已合併 | 集中狀態表、職責分離、審查發現與送審週期、外部查驗（Verifier 角色）、發布／取代／過期／撤銷、CSV、Evidence index、manifest、HTML 報告與 audit |
+| 7 | 係數 staging 已實作；活動批次匯入 #60 已合併；歷史案例領域對帳待完成 | Legacy raw／staging／validate／conflict、checksum、防重、CLI、映射與差異分類 |
+| 8 | 部分工程驗證；readiness #56、安全 #58、發布治理 #59 已合併；正式等效環境與外部 UAT 閘門未完成 | threat model、CI／SBOM、環境範例、runbooks、遷移／備份還原、效能與 WCAG 基礎稽核 |
 
 ## Issue #51：獨立官方係數同步（2026-10-03）
 

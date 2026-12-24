@@ -33,3 +33,5 @@ CODEX_GOAL.md
 # OS files
 .DS_Store
 Thumbs.db
+
+.claude/handoff/

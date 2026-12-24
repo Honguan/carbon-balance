@@ -1,0 +1,112 @@
+@model CarbonFootprint.Web.Pages.WorkspacePageModel
+@using CarbonFootprint.Application.Exports
+@using CarbonFootprint.Domain.Modules.Inventories
+@{
+    Layout = "_Layout";
+    var selectedInventory = Model.SelectedProject;
+}
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">產品碳足跡 / 盤查與管理</p>
+    <h1>盤查工作區</h1>
+    <p>建立資料、記錄五階段活動，保存每次計算與審查軌跡。</p>
+</header>
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="alert alert-success" role="status">@Model.StatusMessage</div>
+}
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+
+@if (!Model.OrganizationId.HasValue)
+{
+    IgnoreBody();
+    <section class="card mb-4">
+        <div class="card-body">
+            <h2 class="h4">1. 建立組織</h2>
+            <form method="post" asp-page="/Workspace" asp-route-section="governance" asp-page-handler="CreateOrganization" preserve-input-for="CreateOrganization" asp-route-projectVersionId="@Model.ProjectVersionId">
+                <label class="form-label" for="organizationName">組織名稱</label>
+                <input class="form-control" id="organizationName" name="organizationName" required maxlength="200" />
+                <button class="btn btn-primary mt-3" type="submit">建立組織</button>
+            </form>
+        </div>
+    </section>
+}
+else
+{
+    <section class="workspace-context" aria-label="目前作業範圍">
+        <div><span>目前組織</span><strong>@Model.OrganizationName</strong>
+            @if (Model.CanManageOrganization)
+            {
+                <a class="workspace-context-settings" asp-page="/Workspace" asp-route-section="settings" asp-route-stage="mail" asp-route-projectVersionId="@Model.ProjectVersionId">郵件設定</a>
+            }
+        </div>
+        @if (Model.InventoryProjects.Count > 0)
+        {
+            <form method="get" asp-page="/Workspace" asp-route-section="@Model.Section" asp-route-stage="@Model.Stage" class="workspace-project-picker">
+                <label class="form-label" for="projectVersionId">目前盤查版本</label>
+                <select class="form-select" id="projectVersionId" name="projectVersionId" data-auto-submit-select>
+                    @foreach (var inventory in Model.InventoryProjects)
+                    {
+                        <option value="@inventory.Id" selected="@(inventory.Id == Model.ProjectVersionId)">@Model.InventoryLabel(inventory)</option>
+                    }
+                </select>
+                <button class="btn btn-outline-primary" type="submit">切換</button>
+            </form>
+        }
+        @if (selectedInventory is not null)
+        {
+            <span class="workspace-status-badge">@InventoryDisplayNames.WorkflowStatus(Enum.Parse<InventoryWorkflowStatus>(selectedInventory.WorkflowStatus))</span>
+        }
+    </section>
+
+    <nav class="workspace-stage-nav" aria-label="盤查作業分頁">
+        <a asp-page="/Workspace" asp-route-section="governance" aria-current="@(Model.Section == "governance" ? "page" : null)" asp-route-projectVersionId="@Model.ProjectVersionId"><span>01</span>組織與廠場</a>
+        <a asp-page="/Workspace" asp-route-section="product" aria-current="@(Model.Section == "product" ? "page" : null)" asp-route-projectVersionId="@Model.ProjectVersionId"><span>02</span>產品資料</a>
+        <a asp-page="/Workspace" asp-route-section="pcr" aria-current="@(Model.Section == "pcr" ? "page" : null)" asp-route-projectVersionId="@Model.ProjectVersionId"><span>03</span>PCR 規範</a>
+        <a asp-page="/Workspace" asp-route-section="inventory" aria-current="@(Model.Section == "inventory" ? "page" : null)" asp-route-projectVersionId="@Model.ProjectVersionId"><span>04</span>盤查範圍</a>
+        <a asp-page="/Workspace" asp-route-section="factors" aria-current="@(Model.Section == "factors" ? "page" : null)" asp-route-projectVersionId="@Model.ProjectVersionId"><span>05</span>係數資料庫</a>
+        <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="raw-material" aria-current="@(Model.Section == "lifecycle" ? "page" : null)" asp-route-projectVersionId="@Model.ProjectVersionId"><span>06</span>五階段活動</a>
+        <a asp-page="/Workspace" asp-route-section="calculation" aria-current="@(Model.Section == "calculation" ? "page" : null)" asp-route-projectVersionId="@Model.ProjectVersionId"><span>07</span>計算與結果</a>
+    </nav>
+    @if (!string.IsNullOrWhiteSpace(selectedInventory?.ReviewComment))
+    {
+        <aside class="alert alert-warning" aria-label="盤查審查意見">
+            <strong>審查意見</strong> <time>@selectedInventory.ReviewedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</time>
+            <p class="mb-0 review-comment">@selectedInventory.ReviewComment</p>
+        </aside>
+    }
+
+    @if (!Model.HasVerifiedMfa)
+    {
+        <p class="alert alert-info">計算、提交與管理審查作業需要雙因素驗證。<a asp-area="Identity" asp-page="/Account/Manage/TwoFactorAuthentication">設定雙因素驗證</a></p>
+    }
+    <div id="workspace-content" data-workspace-content>
+    @if (Model.Section is "product" or "pcr" or "inventory")
+    {
+    <div class="row g-4">
+        <div class="col-12">
+            <section class="workspace-setup-shell" aria-labelledby="setup-heading">
+                <div class="workspace-group-heading">
+                    <span>02–04</span>
+                    <div>
+                        <h2 id="setup-heading">產品基本資料與盤查設定</h2>
+                        <p>依序建立產品、保存 PCR 規範，再設定盤查範圍；三個區塊各自儲存。</p>
+                    </div>
+                </div>
+                <div class="row g-4">
+                @RenderBody()
+                </div>
+            </section>
+        </div>
+    </div>
+    }
+    else
+    {
+        @RenderBody()
+    }
+    </div>
+}
+
+@section Scripts {
+    @await RenderSectionAsync("Scripts", required: false)
+}

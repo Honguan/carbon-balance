@@ -4,12 +4,13 @@ namespace CarbonFootprint.GoldenCases.Tests;
 
 public sealed class GoldenCaseSuiteTests
 {
-    /// <summary>Categories required by the golden-case acceptance criteria (issue #57); uncertainty is pending #23.</summary>
+    /// <summary>Categories required by the golden-case acceptance criteria (issue #57).</summary>
     private static readonly string[] RequiredCoverage =
     [
         "single-factor", "multi-stage", "not-applicable-stage", "unit-conversion", "boundary-date", "allocation",
         "multi-leg-transport", "use-phase", "end-of-life", "cutoff", "rounding-precision", "supersession", "readiness",
-        "data-quality", "negative-value", "zero-value", "large-decimal", "invalid-unit", "invalid-dependency"
+        "data-quality", "negative-value", "zero-value", "large-decimal", "invalid-unit", "invalid-dependency",
+        "allocation-pool", "transport-chain", "uncertainty"
     ];
 
     public static TheoryData<string> CaseIds => new(GoldenCaseSuite.Cases.Select(item => item.Id));

@@ -1,0 +1,61 @@
+@page "/Workspace/{section:regex(^product$)}"
+@model CarbonFootprint.Web.Pages.WorkspaceProductModel
+@{
+    ViewData["Title"] = "盤查工作區";
+    Layout = "_WorkspaceLayout";
+    var hasFacilities = Model.Facilities.Count > 0;
+}
+                <div class="col-12">
+            <section class="card h-100 workspace-card" id="product">
+                <div class="card-body">
+                    <div class="workspace-card-heading">
+                        <span class="workspace-step">02</span>
+                        <div>
+                            <h2 class="h4">產品基本資料</h2>
+                            <p>建立盤查對象、分類與生產廠場的版本關係。</p>
+                        </div>
+                    </div>
+                    <form method="post" asp-page-handler="CreateProduct" preserve-input-for="CreateProduct" asp-route-projectVersionId="@Model.ProjectVersionId">
+<fieldset disabled="@(!(Model.CanEditData))">
+                        <h3 class="workspace-subheading">產品識別</h3>
+                        <label class="form-label" for="productName">產品名稱</label>
+                        <input class="form-control" id="productName" name="productName" required maxlength="300" />
+                        <label class="form-label mt-2" for="categoryCode">產品分類代碼</label>
+                        <input class="form-control" id="categoryCode" name="categoryCode" required maxlength="100" />
+                        <div class="workspace-select-field">
+                            <label class="form-label mt-2" for="facilityId">所屬廠場</label>
+                            <select class="form-select" id="facilityId" name="facilityId" required disabled="@(!hasFacilities)" aria-describedby="facilityId-help">
+                                <option value="">@(hasFacilities ? "請選擇所屬廠場" : "尚無可選廠場")</option>
+                                @foreach (var facility in Model.Facilities)
+                                {
+                                    <option value="@facility.Id">@facility.Code - @facility.Name</option>
+                                }
+                            </select>
+                            <p class="workspace-select-help" id="facilityId-help">
+                                @if (hasFacilities)
+                                {
+                                    <span>選擇此產品實際生產或管理的廠場。</span>
+                                }
+                                else
+                                {
+                                    <span>目前沒有廠場。請先到 <a asp-page="/Workspace" asp-route-section="governance" asp-route-projectVersionId="@Model.ProjectVersionId">組織與廠場</a> 建立廠場。</span>
+                                }
+                            </p>
+                        </div>
+                        <button class="btn btn-primary mt-3" type="submit" disabled="@(!hasFacilities)">儲存產品第 1 版</button>
+
+</fieldset></form>
+                    <h3 class="workspace-subheading mt-4">已建立版本</h3>
+                    <ul class="workspace-records">
+                        @foreach (var item in Model.ProductVersions)
+                        {
+                            <li>@item.NameZhTw（第 @(item.VersionNumber) 版）</li>
+                        }
+                    </ul>
+                </div>
+            </section>
+        </div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

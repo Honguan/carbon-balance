@@ -59,6 +59,7 @@ if (mfaFreshness <= TimeSpan.Zero)
 }
 builder.Services.AddSingleton(new MfaAuthenticationSettings(mfaFreshness));
 builder.Services.AddScoped<IOrganizationScope, HttpOrganizationScope>();
+builder.Services.AddScoped<CarbonFootprint.Web.Pages.WorkspaceShell>();
 builder.Services.AddCarbonFootprintInfrastructure(
     builder.Configuration,
     useDevelopmentAuthenticationPolicy: builder.Environment.IsDevelopment());

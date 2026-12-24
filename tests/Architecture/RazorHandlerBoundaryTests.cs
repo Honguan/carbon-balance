@@ -11,8 +11,17 @@ public sealed class RazorHandlerBoundaryTests
     // Inventory submit/review transitions are extracted; keep this at zero.
     private const int RemainingWorkflowStatusAssignments = 0;
 
-    // Lower as handlers are extracted; never raise it.
-    private const int MaxWorkspacePageModelLines = 980;
+    /// <summary>Application operations each workspace page may call. A new feature gets its own page, not a new entry here.</summary>
+    private static readonly Dictionary<string, string[]> WorkspacePageOperations = new(StringComparer.Ordinal)
+    {
+        ["Workspace"] = ["IOrganizationAdministration", "IProductCatalogue"],
+        ["Product"] = ["IProductCatalogue"],
+        ["Pcr"] = ["IPcrGovernance"],
+        ["Inventory"] = ["IInventoryProjects", "IInventoryWorkflow"],
+        ["Factors"] = ["IFactorGovernance", "IFactorCatalogueSync"],
+        ["Lifecycle"] = ["IActivityData"],
+        ["Calculation"] = ["IInventoryCalculation", "IInventoryWorkflow", "IInventoryReadiness", "IInventoryExport"]
+    };
 
     [Fact]
     public void ExtractedGovernanceTransitions_DoNotReappearInRazorPageModels()
@@ -39,12 +48,22 @@ public sealed class RazorHandlerBoundaryTests
     }
 
     [Fact]
-    public void WorkspacePageModel_DoesNotGrowBeyondItsBudget()
+    public void WorkspacePages_OwnOnlyTheirFeatureOperations()
     {
-        var lines = File.ReadAllLines(Path.Combine(RepositoryRoot(), "src/CarbonFootprint.Web/Pages/Workspace.cshtml.cs")).Length;
+        var pages = Path.Combine(RepositoryRoot(), "src/CarbonFootprint.Web/Pages");
+        var files = Directory.EnumerateFiles(Path.Combine(pages, "Workspace"), "*.cshtml.cs")
+            .Append(Path.Combine(pages, "Workspace.cshtml.cs"))
+            .ToDictionary(file => Path.GetFileName(file).Replace(".cshtml.cs", string.Empty, StringComparison.Ordinal), File.ReadAllText);
+        var operation = new Regex(@"\bI[A-Z]\w+(?= \w+[,)])");
 
-        Assert.True(lines <= MaxWorkspacePageModelLines,
-            $"Workspace.cshtml.cs has {lines} lines (budget {MaxWorkspacePageModelLines}); extract logic instead of adding to it.");
+        Assert.Equal(WorkspacePageOperations.Keys.Order(StringComparer.Ordinal), files.Keys.Order(StringComparer.Ordinal));
+        foreach (var (page, source) in files)
+        {
+            var header = source[source.IndexOf("public sealed class", StringComparison.Ordinal)..source.IndexOf("\n{", StringComparison.Ordinal)];
+            Assert.Equal(WorkspacePageOperations[page].Order(StringComparer.Ordinal),
+                operation.Matches(header).Select(match => match.Value).Order(StringComparer.Ordinal));
+        }
+        Assert.DoesNotContain("OnPost", File.ReadAllText(Path.Combine(pages, "WorkspacePageModel.cs")), StringComparison.Ordinal);
     }
 
     private static IEnumerable<string> PageModelFiles() =>

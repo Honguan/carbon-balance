@@ -1,0 +1,229 @@
+@page "/Workspace/{section:regex(^calculation$)}"
+@model CarbonFootprint.Web.Pages.WorkspaceCalculationModel
+@using CarbonFootprint.Application.Exports
+@using CarbonFootprint.Application.Readiness
+@using CarbonFootprint.Domain.Modules.Calculations
+@using CarbonFootprint.Domain.Modules.Inventories
+@{
+    ViewData["Title"] = "盤查工作區";
+    Layout = "_WorkspaceLayout";
+    var latestSelectedRun = Model.Runs.FirstOrDefault(item => item.ProjectVersionId == Model.ProjectVersionId);
+    var selectedPcr = Model.SelectedPcr;
+    string FormatReportingDecimal(decimal value) =>
+        value.ToString(Model.LatestReportingRules is { } rules ? $"F{rules.RoundingDecimalPlaces}" : "G29");
+    string FormulaName(string formulaId) => formulaId switch
+    {
+        ActivityAmountFormula.DirectFormulaId => "直接活動量",
+        ActivityAmountFormula.TransportFormulaId => "距離乘重量換算",
+        ActivityAmountFormula.UseScenarioFormulaId => "使用情境消耗量",
+        "material-input-times-factor-times-allocation-v1" => "原物料投入乘係數與分配",
+        "material-transport-work-times-factor-times-allocation-v1" => "原物料運輸乘係數與分配",
+        "manufacturing-consumption-times-factor-times-allocation-v1" => "製造消耗乘係數與分配",
+        "manufacturing-waste-times-factor-times-allocation-v1" => "製造廢棄物乘係數與分配",
+        "outsourced-transport-work-times-factor-times-allocation-v1" => "委外運輸乘係數與分配",
+        "distribution-transport-work-times-factor-times-allocation-v1" => "配送運輸乘係數與分配",
+        "use-energy-consumption-times-factor-times-allocation-v1" => "使用能源乘係數與分配",
+        "use-consumable-times-factor-times-allocation-v1" => "使用耗材乘係數與分配",
+        "end-of-life-treatment-times-factor-times-allocation-v1" => "廢棄處理乘係數與分配",
+        "end-of-life-transport-work-times-factor-times-allocation-v1" => "廢棄運輸乘係數與分配",
+        _ => "未識別公式"
+    };
+}
+<section class="card my-4 workspace-card workspace-calculation" id="calculation">
+    <div class="card-body">
+        <div class="workspace-card-heading">
+            <span class="workspace-step">07</span>
+            <div>
+                <h2 class="h4">凍結盤查輸入並建立計算版本</h2>
+                <p>五個階段各至少需要一筆活動數據，且標準單位須符合所選係數分母。</p>
+            </div>
+        </div>
+        @if (Model.InventoryProjects.Count > 0)
+        {
+        <form method="post" asp-page-handler="Calculate" asp-route-projectVersionId="@Model.ProjectVersionId" preserve-input-for="Calculate" asp-route-section="calculation">
+            <input type="hidden" name="inventoryProjectVersionId" value="@Model.ProjectVersionId" />
+            <button class="btn btn-success mt-3" type="submit" disabled="@(!Model.CanCalculate)">凍結輸入並計算</button>
+        </form>
+        @if (!Model.CanCalculate)
+        {
+            <p class="workspace-help mt-2">需要計算權限，且盤查須為草稿或退回補正狀態。</p>
+        }
+        @if (selectedPcr is not null)
+        {
+            <div class="workspace-subpanel mt-3">
+                <h3 class="h6">本次 PCR 計算與報告規則</h3>
+                <p>截斷門檻：@selectedPcr.CutoffThresholdPercent%（排除項目須在盤查中明確揭露）</p>
+                <p>報告四捨五入：小數 @selectedPcr.RoundingDecimalPlaces 位；內部計算保留原始精度。</p>
+                <p>報告要求：@selectedPcr.ReportingRequirements</p>
+            </div>
+        }
+        <a class="btn btn-outline-primary mt-3" asp-page="/Reports">選擇計算版本與稽核匯出</a>
+        @if (Model.HasVerifiedMfa)
+        {
+        <a class="btn btn-outline-success mt-3"
+           asp-page="/Workspace"
+           asp-page-handler="ExportExcel"
+           asp-route-section="calculation"
+           asp-route-projectVersionId="@Model.ProjectVersionId">匯出 Excel</a>
+        }
+        }
+        else
+        {
+            <p class="workspace-empty">尚未建立盤查版本，請先完成 02–04 的分頁設定。</p>
+        }
+    </div>
+</section>
+
+@if (latestSelectedRun is not null)
+{
+    var run = latestSelectedRun;
+    <section class="card my-4 workspace-card" id="latest-result">
+        <div class="card-body">
+            <div class="workspace-card-heading">
+                <span class="workspace-step workspace-step--result">結果</span>
+                <div>
+                    <h2 class="h4">最新計算結果與稽核資訊</h2>
+                    <p>核對輸入雜湊、引擎版本、產品總量、警告與逐項計算明細。</p>
+                </div>
+            </div>
+            <dl class="row">
+                <dt class="col-sm-3">計算版本 ID</dt><dd class="col-sm-9"><code>@run.Id</code></dd>
+                <dt class="col-sm-3">輸入資料 SHA-256</dt><dd class="col-sm-9"><code>@run.InputSha256</code></dd>
+                <dt class="col-sm-3">產品總量</dt><dd class="col-sm-9">@FormatReportingDecimal(run.ProductTotal) kgCO2e</dd>
+                <dt class="col-sm-3">引擎／規則／單位版本</dt><dd class="col-sm-9">@run.EngineBuild / @run.RuleSetVersion / @run.UnitCatalogueVersion</dd>
+                <dt class="col-sm-3">快照完整性</dt>
+                <dd class="col-sm-9">@(Model.LatestManifestHashValid == true ? "SHA-256 驗證通過" : "SHA-256 驗證失敗")</dd>
+            </dl>
+            @if (Model.LatestReportingRules is null)
+            {
+                <p class="alert alert-danger">此版本快照尚無法驗證，以下存量不得作為有效報告。請由管理者確認或還原原始快照。</p>
+            }
+            @if (Model.LatestWarnings.Count > 0)
+            {
+                <h3 class="h5">警告與假設</h3>
+                <ul>
+                    @foreach (var warning in Model.LatestWarnings)
+                    {
+                        <li>@warning.Message</li>
+                    }
+                </ul>
+            }
+            @if (Model.LatestDifference is { } difference)
+            {
+                <h3 class="h5">與前次計算版本比較</h3>
+                <p>產品總量差異：@FormatReportingDecimal(difference.ProductDelta) kgCO2e</p>
+                <ul>
+                    @foreach (var stage in difference.Stages)
+                    {
+                        <li>@InventoryDisplayNames.Stage(stage.Stage)：@FormatReportingDecimal(stage.Baseline) → @FormatReportingDecimal(stage.Candidate)（差異 @FormatReportingDecimal(stage.Delta)）</li>
+                    }
+                </ul>
+            }
+            <div class="table-responsive">
+                <table class="table">
+                    <thead><tr><th>階段</th><th>活動量</th><th>係數</th><th>公式版本</th><th>排放量</th></tr></thead>
+                    <tbody>
+                    @foreach (var line in Model.LatestLines)
+                    {
+                        <tr>
+                            <td>@InventoryDisplayNames.Stage((LifecycleStage)line.LifecycleStage)</td>
+                            <td>@line.CanonicalActivityValue @line.ActivityUnitCode</td>
+                            <td>@line.FactorValue @line.FactorUnit</td>
+                            <td>@FormulaName(line.ActivityAmountFormulaId)<br />@FormulaName(line.FormulaId)</td>
+                            <td>@FormatReportingDecimal(line.Emissions) @line.EmissionsUnitCode</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            @if (Model.LatestLineTotal > Model.LatestLines.Count)
+            {
+                <p class="workspace-select-help">僅顯示前 @Model.LatestLines.Count 筆，共 @Model.LatestLineTotal 筆；完整明細請匯出 Excel。</p>
+            }
+            <p class="alert alert-warning">此結果為系統內部盤查計算，不代表已查驗、ISO 認證或取得碳標籤。</p>
+        </div>
+    </section>
+}
+<section class="card my-4 workspace-card workspace-final-submit" id="final-submit">
+    <div class="card-body">
+        <div class="workspace-card-heading">
+            <span class="workspace-step workspace-step--submit">提交</span>
+            <div>
+                <h2 class="h4">統一提交整份盤查</h2>
+                <p>各分頁可反覆獨立儲存；確認五階段資料與不可變計算版本完成後，再一次提交送審。</p>
+            </div>
+        </div>
+        <ul class="workspace-records">
+            @if (Model.InventoryProjects.Count == 0)
+            {
+                <li class="workspace-empty">尚未建立盤查版本，請先完成 02–04 基本資料設定。</li>
+            }
+            else
+            {
+                @foreach (var inventory in Model.InventoryProjects.Where(item => item.Id == Model.ProjectVersionId))
+                {
+                    var workflowStatus = Enum.Parse<InventoryWorkflowStatus>(inventory.WorkflowStatus);
+                    var savedStageCount = Model.SavedStageCount;
+                    var hasRun = Model.HasRun;
+                    var hasCurrentRun = Model.CurrentRunProjectIds.Contains(inventory.Id);
+                    var hasPendingFormulaRun = Model.PendingFormulaRunProjectIds.Contains(inventory.Id);
+                    <li class="workspace-submit-item">
+                        <div>
+                            <strong>@Model.InventoryLabel(inventory)</strong>
+                            <span>已保存 @savedStageCount／5 階段｜計算版本：@(hasCurrentRun ? "目前有效" : hasPendingFormulaRun ? "公式尚待確認，暫不可提交" : hasRun ? "資料已變更，請重算" : "尚未建立")｜狀態：@InventoryDisplayNames.WorkflowStatus(workflowStatus)</span>
+                        </div>
+                        @if (Model.CanEditData && InventoryWorkflow.AllowsEditing(workflowStatus))
+                        {
+                            <form method="post" asp-page-handler="SubmitInventory" asp-route-section="calculation" preserve-input-for="SubmitInventory-@inventory.Id" asp-route-projectVersionId="@Model.ProjectVersionId">
+                                <input type="hidden" name="inventoryProjectVersionId" value="@inventory.Id" />
+                                <input type="hidden" name="rowVersion" value="@inventory.RowVersion" />
+                                @if (Model.Readiness is { } readiness)
+                                {
+                                    <section class="readiness-report" aria-labelledby="readiness-heading">
+                                        <h3 class="workspace-subheading" id="readiness-heading">提交前檢查（@(readiness.CanSubmit ? "可提交" : "尚不可提交")）</h3>
+                                        <p class="workspace-help">阻擋 @readiness.BlockingCount 項｜需說明 @readiness.Findings.Count(item => item.Severity == ReadinessSeverity.RequiredExplanation) 項｜基準日 @readiness.AsOf.ToString("yyyy-MM-dd")</p>
+                                        @foreach (var group in readiness.Findings.GroupBy(item => item.Stage))
+                                        {
+                                            <h4 class="h6 mt-2">@(group.Key is { } groupStage ? InventoryDisplayNames.Stage(groupStage) : "整體盤查")</h4>
+                                            <ul class="workspace-records">
+                                                @foreach (var finding in group)
+                                                {
+                                                    <li data-readiness-code="@finding.Code">
+                                                        <strong>[@InventoryDisplayNames.ReadinessSeverity(finding.Severity)] @finding.Code</strong>
+                                                        @finding.Message
+                                                        <span class="workspace-help">處理方式：@finding.Remediation@(string.IsNullOrWhiteSpace(finding.Owner) ? "" : $"｜資料負責：{finding.Owner}")</span>
+                                                        @if (finding.Stage is { } findingStage && finding.EntityType is "ActivityData" or "LifecycleStage")
+                                                        {
+                                                            <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@WorkspaceModel.StageSlug(findingStage)" asp-route-projectVersionId="@Model.ProjectVersionId">前往該階段</a>
+                                                        }
+                                                        @if (finding.Severity == ReadinessSeverity.RequiredExplanation)
+                                                        {
+                                                            var ackKey = $"{finding.Code}|{finding.EntityKey}";
+                                                            <div>
+                                                                <label><input type="checkbox" name="acknowledge" value="@ackKey" /> 我已確認並說明</label>
+                                                                <input class="form-control" name="justification_@ackKey" maxlength="2000" aria-label="說明 @finding.Code" />
+                                                            </div>
+                                                        }
+                                                    </li>
+                                                }
+                                            </ul>
+                                        }
+                                    </section>
+                                }
+                                <button class="btn btn-warning" type="submit" disabled="@(!hasCurrentRun || !Model.HasVerifiedMfa || Model.Readiness is { BlockingCount: > 0 })">統一提交盤查</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <span class="workspace-status-badge">@InventoryDisplayNames.WorkflowStatus(workflowStatus)</span>
+                        }
+                    </li>
+                }
+            }
+        </ul>
+    </div>
+</section>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}
