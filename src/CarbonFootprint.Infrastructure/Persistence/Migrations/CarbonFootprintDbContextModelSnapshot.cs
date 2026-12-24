@@ -2708,6 +2708,49 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                     b.ToTable("system_audit_events", "identity");
                 });
 
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.TransportRouteTemplateRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("LegsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("legs_json");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transport_route_templates");
+
+                    b.HasIndex("OrganizationId")
+                        .HasDatabaseName("ix_transport_route_templates_organization_id");
+
+                    b.ToTable("transport_route_templates", "app");
+                });
+
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.UnitRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3416,6 +3459,16 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_product_versions_products_product_id");
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.TransportRouteTemplateRecord", b =>
+                {
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.OrganizationRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transport_route_templates_organizations_organization_id");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

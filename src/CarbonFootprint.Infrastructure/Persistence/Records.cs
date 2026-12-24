@@ -561,6 +561,18 @@ public sealed class AllocationPoolShareRecord : IOrganizationOwned
     public decimal Share { get; set; }
 }
 
+/// <summary>A reusable transport route; <c>LegsJson</c> holds the legs as activity inputs without weight, allocation or source.</summary>
+public sealed class TransportRouteTemplateRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public required string Name { get; set; }
+    public required string LegsJson { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? RetiredAt { get; set; }
+}
+
 /// <summary>One activity import attempt (dry run or commit) with its source-file hash and row outcome.</summary>
 public sealed class ActivityImportBatchRecord : IOrganizationOwned
 {

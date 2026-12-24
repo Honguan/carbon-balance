@@ -65,6 +65,8 @@ public sealed class TransportLegTests
         }
         Assert.True((await Save(Transport(new TransportLeg("", 0, "", "", TransportMode.Road, null, null, "", null, null, false, null, null)))).Succeeded);
 
+        await AssertRouteTemplatesAsync(fixture.OrganizationId, fixture.ProjectId, tonneKmFactor);
+
         await using var verify = Db(fixture.OrganizationId);
         var snapshot = await new InventorySnapshotReader(verify).ReadAsync(fixture.ProjectId, default);
         var legs = snapshot.Activities.Where(item => item.TransportLeg is not null).OrderBy(item => item.TransportLeg!.Sequence).ToArray();
@@ -78,5 +80,59 @@ public sealed class TransportLegTests
         Assert.Equal(["基隆港", "東京港"], manifestLegs.Select(item => item.GetProperty("destination").GetString()));
         Assert.All(manifestLegs, item => Assert.True(item.GetProperty("refrigerated").GetBoolean()));
         Assert.Equal("Sea", manifestLegs[1].GetProperty("mode").GetString());
+    }
+
+    /// <summary>Saves the fixture's chain as a template and applies it; removes the created activities again.</summary>
+    private static async Task AssertRouteTemplatesAsync(Guid organizationId, Guid projectId, Guid factorId)
+    {
+        async Task<OperationResult> Run(Func<TransportRouteService, Task<OperationResult>> action, bool allowed = true, Guid? organization = null)
+        {
+            await using var db = Db(organization ?? organizationId);
+            var scope = new Scope(organization ?? organizationId);
+            return await action(new TransportRouteService(db, new Authorizer(allowed), scope, new ActivityDataService(db, new Authorizer(allowed), scope, null!)));
+        }
+        async Task<int> Count()
+        {
+            await using var db = Db(organizationId);
+            return await db.ActivityData.CountAsync(item => item.RetiredAt == null);
+        }
+        Task<OperationResult> Save(string chain, string name) => Run(service => service.SaveTemplateAsync(Context(), projectId, chain, name, default));
+
+        Assert.Equal(OperationStatus.Forbidden, (await Run(service => service.SaveTemplateAsync(Context(), projectId, "出貨", "外銷", default), allowed: false)).Status);
+        Assert.Equal(OperationStatus.NotFound, (await Save("沒有這條", "外銷")).Status);
+        Assert.True((await Save("出貨", " 外銷 ")).Succeeded);
+        Assert.Equal(OperationStatus.Invalid, (await Save("出貨", "外銷")).Status);
+
+        Guid templateId;
+        await using (var db = Db(organizationId))
+        {
+            var template = await db.TransportRouteTemplates.SingleAsync();
+            templateId = template.Id;
+            Assert.All(TransportRouteService.ReadLegs(template), leg => Assert.Null(leg.TransportWeightKg ?? leg.AllocationFactor ?? (object?)leg.SourceReference));
+        }
+        var before = await Count();
+        var application = new RouteApplication(templateId, projectId, "第二批", 1000m, 0.5m, "waybill-2");
+        Assert.Equal(OperationStatus.NotFound, (await Run(service => service.ApplyTemplateAsync(Context(), application, default), organization: Guid.NewGuid())).Status);
+        foreach (var invalid in new[] { application with { ChainName = "出貨" }, application with { WeightKg = 0m }, application with { SourceReference = " " } })
+            Assert.Equal(OperationStatus.Invalid, (await Run(service => service.ApplyTemplateAsync(Context(), invalid, default))).Status);
+        Assert.Equal(before, await Count());
+        Assert.True((await Run(service => service.ApplyTemplateAsync(Context(), application, default))).Succeeded);
+        await using (var db = Db(organizationId))
+        {
+            var created = await db.ActivityData.Where(item => item.SourceReference == "waybill-2").OrderBy(item => item.CanonicalValue).ToArrayAsync();
+            Assert.Equal([200m, 2100m], created.Select(item => item.CanonicalValue));
+            Assert.All(created, item => Assert.Equal((0.5m, factorId), (item.AllocationFactor, item.FactorVersionId)));
+            foreach (var item in created) item.RetiredAt = DateTimeOffset.UtcNow;
+            // One leg that can no longer be created prevents the whole route.
+            var withdrawn = await db.EmissionFactorVersions.SingleAsync(item => item.Id == factorId);
+            withdrawn.PublicationStatus = "Withdrawn";
+            await db.SaveChangesAsync();
+            Assert.Contains("第 1 段", (await Run(service => service.ApplyTemplateAsync(Context(), application, default))).Details![0]);
+            withdrawn.PublicationStatus = "Published";
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(before, await Count());
+        Assert.True((await Run(service => service.RetireTemplateAsync(Context(), templateId, default))).Succeeded);
+        Assert.Equal(OperationStatus.NotFound, (await Run(service => service.ApplyTemplateAsync(Context(), application, default))).Status);
     }
 }

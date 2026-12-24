@@ -20,6 +20,8 @@
     <p>每一段是一筆運輸活動（距離 × 重量 ÷ 1000 × 係數 × 分配）。以下依目前草稿資料試算；正式結果以計算版本為準。裝載率、空車回程與冷藏為紀錄用假設，須已反映在係數中。</p>
     <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-projectVersionId="@Model.ProjectVersionId">返回生命週期盤查</a>
 </header>
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage)) { <p class="alert alert-success" role="status">@Model.StatusMessage</p> }
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
 
 @if (Model.UnchainedTransportActivities > 0)
 {
@@ -28,6 +30,42 @@
 @if (Model.Chains.Count == 0)
 {
     <p class="workspace-empty" id="no-chains">尚無運輸鏈。在運輸活動中填寫「運輸鏈名稱」與「第幾段」即可建立。</p>
+}
+@if (Model.Templates.Count > 0)
+{
+    <section class="card mb-3" aria-labelledby="templates-heading">
+        <div class="card-body">
+            <h2 class="h5" id="templates-heading">路線範本（@Model.Templates.Count）</h2>
+            <p class="workspace-help">套用範本會新增活動，不會更改既有資料；各段距離、係數與假設可在建立後逐筆更正。</p>
+            @foreach (var (template, legs) in Model.Templates)
+            {
+                <details class="form-section" data-route-template="@template.Name">
+                    <summary>@template.Name（@legs.Count 段，@legs.Sum(item => item.TransportDistanceKm)?.ToString("0.##") km）</summary>
+                    <ol>
+                        @foreach (var leg in legs)
+                        {
+                            <li>@leg.TransportLeg!.Origin → @leg.TransportLeg.Destination：@ModeName(leg.TransportLeg.Mode)，@leg.TransportDistanceKm?.ToString("0.##") km</li>
+                        }
+                    </ol>
+                    @if (Model.CanEdit)
+                    {
+                        <form method="post" asp-page-handler="ApplyTemplate" asp-route-projectVersionId="@Model.ProjectVersionId" class="row g-2">
+                            <input type="hidden" name="templateId" value="@template.Id" />
+                            <div class="col-md-3"><label class="form-label" for="apply-chain-@template.Id">新運輸鏈名稱</label><input class="form-control" id="apply-chain-@template.Id" name="newChainName" maxlength="200" required /></div>
+                            <div class="col-md-3"><label class="form-label" for="apply-weight-@template.Id">運輸重量（kg）</label><input class="form-control" id="apply-weight-@template.Id" name="weightKg" type="number" min="0" step="any" required /></div>
+                            <div class="col-md-3"><label class="form-label" for="apply-allocation-@template.Id">分配比例（0～1）</label><input class="form-control" id="apply-allocation-@template.Id" name="allocationFactor" type="number" min="0" max="1" step="any" value="1" required /></div>
+                            <div class="col-md-3"><label class="form-label" for="apply-source-@template.Id">來源參照</label><input class="form-control" id="apply-source-@template.Id" name="sourceReference" maxlength="500" placeholder="運單或出貨紀錄編號" required /></div>
+                            <div class="col-12"><button class="btn btn-primary" type="submit">套用到此盤查</button></div>
+                        </form>
+                        <form method="post" asp-page-handler="RetireTemplate" asp-route-projectVersionId="@Model.ProjectVersionId" class="mt-2">
+                            <input type="hidden" name="templateId" value="@template.Id" />
+                            <button class="btn btn-sm btn-outline-danger" type="submit">停用範本</button>
+                        </form>
+                    }
+                </details>
+            }
+        </div>
+    </section>
 }
 @foreach (var chain in Model.Chains)
 {
@@ -38,6 +76,7 @@
             {
                 <p class="text-danger" data-missing-legs="@string.Join(',', chain.MissingSequences)">缺少第 @string.Join("、", chain.MissingSequences) 段。</p>
             }
+            <div class="table-responsive">
             <table class="table table-sm">
                 <thead>
                     <tr><th scope="col">段</th><th scope="col">起訖</th><th scope="col">方式／等級／燃料</th><th scope="col">距離來源</th><th scope="col">假設</th><th scope="col">tonne-km</th><th scope="col">係數</th><th scope="col">排放（kgCO2e）</th></tr>
@@ -58,6 +97,15 @@
                     }
                 </tbody>
             </table>
+            </div>
+            @if (Model.CanEdit)
+            {
+                <form method="post" asp-page-handler="SaveTemplate" asp-route-projectVersionId="@Model.ProjectVersionId" class="input-group" data-save-template>
+                    <input type="hidden" name="chainName" value="@chain.Name" />
+                    <input class="form-control" name="templateName" value="@chain.Name" maxlength="200" aria-label="範本名稱" required />
+                    <button class="btn btn-outline-primary" type="submit">存成路線範本</button>
+                </form>
+            }
         </div>
     </section>
 }

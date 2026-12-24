@@ -4,7 +4,7 @@ using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Infrastructure.Persistence;
 
-namespace CarbonFootprint.Web.Services;
+namespace CarbonFootprint.Infrastructure.Governance;
 
 /// <summary>Turns a stored activity back into the values a user entered, for correction and for reuse through the import template.</summary>
 public static class ActivityInputs
