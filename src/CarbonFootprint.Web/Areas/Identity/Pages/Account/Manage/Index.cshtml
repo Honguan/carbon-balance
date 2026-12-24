@@ -1,0 +1,21 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Manage.Internal.IndexModel
+@{
+    ViewData["Title"] = "帳號資料";
+}
+
+<h1>@ViewData["Title"]</h1>
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+<form method="post" novalidate>
+    <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+    <div class="mb-3">
+        <label asp-for="Username" class="form-label">登入帳號</label>
+        <input asp-for="Username" class="form-control" readonly />
+    </div>
+    <div class="mb-3">
+        <label asp-for="Input.PhoneNumber" class="form-label">電話號碼（選填）</label>
+        <input asp-for="Input.PhoneNumber" class="form-control" autocomplete="tel" />
+        <span asp-validation-for="Input.PhoneNumber" class="text-danger"></span>
+    </div>
+    <button type="submit" class="btn btn-success">儲存</button>
+</form>

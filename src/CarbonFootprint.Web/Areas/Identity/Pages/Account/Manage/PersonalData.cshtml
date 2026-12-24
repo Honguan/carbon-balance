@@ -1,0 +1,14 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Manage.Internal.PersonalDataModel
+@{
+    ViewData["Title"] = "個人資料";
+}
+
+<h1>@ViewData["Title"]</h1>
+<p>可下載系統保存的帳號資料（JSON 檔），或刪除帳號。刪除後無法復原。</p>
+<div class="account-actions">
+    <form method="post" asp-page="DownloadPersonalData">
+        <button type="submit" class="btn btn-outline-secondary">下載個人資料</button>
+    </form>
+    <a class="btn btn-outline-danger" href="/Identity/Account/Manage/DeletePersonalData">刪除帳號</a>
+</div>

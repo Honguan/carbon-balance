@@ -1,0 +1,22 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Internal.LogoutModel
+@{
+    ViewData["Title"] = "登出";
+    ViewData["BodyClass"] = "auth-page";
+}
+
+<section class="account-card auth-card" aria-labelledby="account-title">
+    <h1 id="account-title">登出</h1>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <p>確定要登出嗎？</p>
+        <form method="post" class="auth-form" asp-area="Identity" asp-page="/Account/Logout" asp-route-returnUrl="/">
+            <button type="submit" class="btn-carbon btn-carbon--wide">登出</button>
+        </form>
+    }
+    else
+    {
+        <p>你已登出。</p>
+        <a class="btn-carbon btn-carbon--wide" href="/Identity/Account/Login">重新登入</a>
+    }
+</section>
