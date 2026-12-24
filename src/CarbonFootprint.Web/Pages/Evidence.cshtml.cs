@@ -193,7 +193,8 @@ public sealed class EvidenceModel(
         {
             var linked = Links.Select(item => item.DocumentVersionId).ToArray();
             Linkable = await db.EvidenceDocumentVersions.AsNoTracking()
-                .Where(item => item.ScanStatus == MalwareScanStatus.Clean.ToString() && !linked.Contains(item.Id))
+                .Where(item => item.ScanStatus == MalwareScanStatus.Clean.ToString() && !linked.Contains(item.Id)
+                    && !db.EvidenceDispositions.Any(disposition => disposition.DocumentVersionId == item.Id && disposition.Status != EvidenceDispositionStatus.Rejected))
                 .OrderByDescending(item => item.UploadedAt).Take(MaxLinkableVersions).ToArrayAsync(cancellationToken);
         }
         return true;

@@ -48,6 +48,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
     public DbSet<SystemAuditEventRecord> SystemAuditEvents => Set<SystemAuditEventRecord>();
     public DbSet<AllocationPoolRecord> AllocationPools => Set<AllocationPoolRecord>();
     public DbSet<AllocationPoolShareRecord> AllocationPoolShares => Set<AllocationPoolShareRecord>();
+    public DbSet<EvidenceDispositionRecord> EvidenceDispositions => Set<EvidenceDispositionRecord>();
     public DbSet<TransportRouteTemplateRecord> TransportRouteTemplates => Set<TransportRouteTemplateRecord>();
     public DbSet<ActivityImportBatchRecord> ActivityImportBatches => Set<ActivityImportBatchRecord>();
     public DbSet<LegacyImportBatchRecord> LegacyImportBatches => Set<LegacyImportBatchRecord>();
@@ -63,7 +64,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
                      typeof(OrganizationInvitationRecord), typeof(InventoryProjectVersionRecord),
                      typeof(PcrVersionRecord), typeof(LifecycleStageDeclarationRecord),
                      typeof(EmissionFactorVersionRecord),
-                     typeof(InventoryReviewFindingRecord), typeof(InventoryVerificationRecord), typeof(AllocationPoolRecord),
+                     typeof(InventoryReviewFindingRecord), typeof(InventoryVerificationRecord), typeof(AllocationPoolRecord), typeof(EvidenceDispositionRecord),
                      typeof(OrganizationFactorSettingRecord)
                  })
         {
@@ -436,6 +437,16 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.HasIndex(item => new { item.DocumentId, item.VersionNumber }).IsUnique();
             entity.HasOne<EvidenceDocumentRecord>().WithMany().HasForeignKey(item => item.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
+        builder.Entity<EvidenceDispositionRecord>(entity =>
+        {
+            entity.ToTable("evidence_dispositions");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Reason).HasMaxLength(1000);
+            entity.Property(item => item.Status).HasMaxLength(20);
+            entity.HasIndex(item => new { item.OrganizationId, item.Status });
+            entity.HasIndex(item => item.DocumentVersionId).IsUnique().HasFilter("status <> 'Rejected'");
+            entity.HasOne<EvidenceDocumentVersionRecord>().WithMany().HasForeignKey(item => item.DocumentVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
         builder.Entity<EvidenceLinkRecord>(entity =>
         {
             entity.ToTable("evidence_links");
@@ -647,6 +658,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
         builder.Entity<InventoryVerificationSampleRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<AllocationPoolRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<AllocationPoolShareRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
+        builder.Entity<EvidenceDispositionRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<TransportRouteTemplateRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<ActivityImportBatchRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<CalculationRunRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);

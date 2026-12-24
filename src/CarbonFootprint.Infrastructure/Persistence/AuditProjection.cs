@@ -8,7 +8,7 @@ public static class AuditProjection
 {
     private static readonly IReadOnlyDictionary<Type, string[]> Fields = new Dictionary<Type, string[]>
     {
-        [typeof(OrganizationRecord)] = ["Id", "Name", "CreatedAt"],
+        [typeof(OrganizationRecord)] = ["Id", "Name", "EvidenceRetentionYears", "CreatedAt"],
         [typeof(OrganizationMailSettingsRecord)] = ["Id", "OrganizationId", "Host", "Port", "EnableSsl", "UpdatedAt", "UpdatedBy"],
         [typeof(OrganizationMembershipRecord)] = ["Id", "OrganizationId", "UserId", "Role", "CreatedAt", "RevokedAt"],
         [typeof(OrganizationInvitationRecord)] = ["Id", "OrganizationId", "Role", "InvitedBy", "CreatedAt", "ExpiresAt", "AcceptedAt", "RevokedAt"],
@@ -32,6 +32,7 @@ public static class AuditProjection
         [typeof(InventoryVerificationSampleRecord)] = ["Id", "OrganizationId", "VerificationId", "TargetType", "TargetId", "CreatedBy", "CreatedAt", "RemovedBy", "RemovedAt"],
         [typeof(EvidenceDocumentRecord)] = ["Id", "OrganizationId", "Category", "CoverageStart", "CoverageEnd", "CreatedBy", "CreatedAt"],
         [typeof(EvidenceDocumentVersionRecord)] = ["Id", "OrganizationId", "DocumentId", "VersionNumber", "ContentType", "SizeBytes", "ScanStatus", "ScanEngine", "ScanEngineVersion", "StorageStatus", "UploadedBy", "UploadedAt", "RetentionLockedAt"],
+        [typeof(EvidenceDispositionRecord)] = ["Id", "OrganizationId", "DocumentVersionId", "Status", "RequestedBy", "RequestedAt", "DecidedBy", "DecidedAt"],
         [typeof(EvidenceLinkRecord)] = ["Id", "OrganizationId", "DocumentVersionId", "TargetType", "TargetId", "CreatedBy", "CreatedAt", "RemovedBy", "RemovedAt"],
         [typeof(CalculationRunRecord)] = ["Id", "OrganizationId", "ProjectVersionId", "SupersedesRunId", "EngineBuild", "RuleSetVersion", "UnitCatalogueVersion", "GwpVersion", "PcrVersion", "ProductTotal", "CreatedAt"],
         [typeof(LegacyImportBatchRecord)] = ["Id", "OrganizationId", "EntityType", "Status", "ParsedRows", "InvalidRows", "ConflictRows", "CreatedAt", "CompletedAt"]

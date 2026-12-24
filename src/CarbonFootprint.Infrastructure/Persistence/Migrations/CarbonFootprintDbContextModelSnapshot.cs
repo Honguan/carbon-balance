@@ -1039,6 +1039,69 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                     b.ToTable("emission_factor_versions", "app");
                 });
 
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.EvidenceDispositionRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<Guid>("DocumentVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_version_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<Guid?>("RequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_evidence_dispositions");
+
+                    b.HasIndex("DocumentVersionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_evidence_dispositions_document_version_id")
+                        .HasFilter("status <> 'Rejected'");
+
+                    b.HasIndex("OrganizationId", "Status")
+                        .HasDatabaseName("ix_evidence_dispositions_organization_id_status");
+
+                    b.ToTable("evidence_dispositions", "app");
+                });
+
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.EvidenceDocumentRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2252,6 +2315,10 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<int?>("EvidenceRetentionYears")
+                        .HasColumnType("integer")
+                        .HasColumnName("evidence_retention_years");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -3225,6 +3292,16 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasForeignKey("SupersedesVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_emission_factor_versions_emission_factor_versions_supersede");
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.EvidenceDispositionRecord", b =>
+                {
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.EvidenceDocumentVersionRecord", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_evidence_dispositions_evidence_document_versions_document_v");
                 });
 
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.EvidenceDocumentVersionRecord", b =>
