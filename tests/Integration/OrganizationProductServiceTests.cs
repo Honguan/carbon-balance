@@ -98,6 +98,48 @@ public sealed class OrganizationProductServiceTests
         Assert.False(await verify.OrganizationMailSettings.AnyAsync());
     }
 
+    [Theory]
+    [InlineData("other.example.test", 587, true, "mailer", false)]
+    [InlineData("smtp.example.test", 465, true, "mailer", false)]
+    [InlineData("smtp.example.test", 587, false, "mailer", false)]
+    [InlineData("smtp.example.test", 587, true, "someone-else", false)]
+    [InlineData("SMTP.example.test", 587, true, "mailer", true)]
+    public async Task MailSettings_StoredPasswordStaysWithItsDestinationAndAccount(string host, int port, bool tls, string username, bool accepted)
+    {
+        var organizationId = await SeedOrganizationAsync();
+        await using var db = Db(organizationId);
+        db.OrganizationMailSettings.Add(new OrganizationMailSettingsRecord
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            Host = "smtp.example.test",
+            Port = 587,
+            EnableSsl = true,
+            Username = "mailer",
+            EncryptedPassword = "protected",
+            FromAddress = "sender@example.test",
+            FromName = "Sender"
+        });
+        await db.SaveChangesAsync();
+        var rowVersion = (await db.OrganizationMailSettings.AsNoTracking().SingleAsync()).RowVersion;
+        var options = new CarbonFootprint.Infrastructure.Identity.MailOptions
+        {
+            TrustedRelays = [new() { Host = "smtp.example.test", Port = port, AddressRanges = ["8.8.8.8/32"], AllowInsecure = true }]
+        };
+        var policy = new CarbonFootprint.Infrastructure.Identity.SmtpEgressPolicy(options, false, (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("8.8.8.8") }));
+        var sender = new CarbonFootprint.Infrastructure.Identity.SmtpEmailSender(Microsoft.Extensions.Options.Options.Create(options), db,
+            new Scope(organizationId), new EphemeralDataProtectionProvider(), policy, new Microsoft.AspNetCore.Http.HttpContextAccessor());
+        var service = new OrganizationAdministrationService(db, new Authorizer(true), new Scope(organizationId), null!, sender, null!, new EphemeralDataProtectionProvider());
+
+        var result = await service.SaveMailSettingsAsync(Context() with { ActorId = null },
+            new MailSettingsInput(host, port, tls, username, "", "sender@example.test", "Sender"), rowVersion, default);
+
+        Assert.Equal(accepted, result.Succeeded);
+        if (!accepted) Assert.Equal("password", result.Key);
+        await using var verify = Db(organizationId);
+        Assert.Equal(accepted ? "SMTP.example.test" : "smtp.example.test", (await verify.OrganizationMailSettings.AsNoTracking().SingleAsync()).Host);
+    }
+
     [Fact]
     public async Task TestMail_InvalidRecipientIsRejected()
     {

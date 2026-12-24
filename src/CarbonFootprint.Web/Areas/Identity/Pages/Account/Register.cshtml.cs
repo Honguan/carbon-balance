@@ -15,15 +15,20 @@ public sealed class RegisterModel : PageModel
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SystemAdministratorService _systemAdministratorService;
-    private readonly IEmailSender<ApplicationUser> _emailSender;
+    private const string AcceptedMessage = "註冊已受理。請至信箱查看確認信，完成 Email 確認後即可登入；若此 Email 已有帳號，信中會說明。";
+
+    private readonly SmtpEmailSender _emailSender;
+    private readonly ILogger<RegisterModel> _logger;
     private readonly IdentityOptions _identityOptions;
 
     public RegisterModel(
         UserManager<ApplicationUser> userManager,
         SystemAdministratorService systemAdministratorService,
-        IEmailSender<ApplicationUser> emailSender,
-        IOptions<IdentityOptions> identityOptions)
+        SmtpEmailSender emailSender,
+        IOptions<IdentityOptions> identityOptions,
+        ILogger<RegisterModel> logger)
     {
+        _logger = logger;
         _userManager = userManager;
         _systemAdministratorService = systemAdministratorService;
         _emailSender = emailSender;
@@ -77,6 +82,11 @@ public sealed class RegisterModel : PageModel
                 BootstrapOpen = false;
                 ModelState.AddModelError(nameof(Input.BootstrapToken), "初始管理者 bootstrap 已永久關閉。");
             }
+            else if (string.IsNullOrWhiteSpace(Input.BootstrapToken)
+                && registration.Errors.Any() && registration.Errors.All(error => error.Code is "DuplicateUserName" or "DuplicateEmail"))
+            {
+                return await AnswerExistingAccountAsync(email);
+            }
             else
             {
                 AddIdentityErrors(IdentityResult.Failed(registration.Errors.ToArray()));
@@ -84,33 +94,51 @@ public sealed class RegisterModel : PageModel
             return Page();
         }
 
-        var confirmationCode = await _userManager.GenerateEmailConfirmationTokenAsync(user);
-        confirmationCode = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(confirmationCode));
+        await SendRegistrationMailAsync(() => SendConfirmationAsync(user, email), registration.IsAdministrator
+            ? "初始管理者已建立。請先至信箱完成 Email 確認，再登入系統。"
+            : AcceptedMessage);
+        return RedirectToPage("./Login");
+    }
+
+    /// <summary>Answers a registration for an existing account like a new one; the mailbox owner learns which it was.</summary>
+    private async Task<IActionResult> AnswerExistingAccountAsync(string email)
+    {
+        var existing = await _userManager.FindByEmailAsync(email) ?? await _userManager.FindByNameAsync(email);
+        if (existing?.Email is { } address)
+        {
+            var loginLink = Url.Page("/Account/Login", pageHandler: null, values: new { area = "Identity" }, protocol: Request.Scheme)
+                ?? throw new InvalidOperationException("無法產生登入連結。");
+            await SendRegistrationMailAsync(() => existing.EmailConfirmed
+                ? _emailSender.SendAccountExistsAsync(address, loginLink)
+                : SendConfirmationAsync(existing, address), AcceptedMessage);
+        }
+        return RedirectToPage("./Login");
+    }
+
+    private async Task SendRegistrationMailAsync(Func<Task> send, string successMessage)
+    {
+        try
+        {
+            await send();
+            TempData["AccountMessage"] = successMessage;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogError(exception, "Registration email delivery failed.");
+            TempData["AccountMessage"] = "註冊已受理，但通知信寄送失敗。請稍後使用重寄確認信功能。";
+        }
+    }
+
+    private async Task SendConfirmationAsync(ApplicationUser user, string email)
+    {
+        var code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(await _userManager.GenerateEmailConfirmationTokenAsync(user)));
         var confirmationLink = Url.Page(
             "/Account/ConfirmEmail",
             pageHandler: null,
-            values: new { area = "Identity", userId = user.Id, code = confirmationCode },
-            protocol: Request.Scheme);
-
-        if (string.IsNullOrWhiteSpace(confirmationLink))
-        {
-            TempData["AccountMessage"] = "帳號已建立，但無法產生確認連結。請使用重寄確認信功能。";
-            return RedirectToPage("./Login");
-        }
-
-        try
-        {
-            await _emailSender.SendConfirmationLinkAsync(user, email, confirmationLink);
-            TempData["AccountMessage"] = registration.IsAdministrator
-                ? "初始管理者已建立。請先至信箱完成 Email 確認，再登入系統。"
-                : "帳號已建立。請先至信箱完成 Email 確認，再登入系統。";
-        }
-        catch
-        {
-            TempData["AccountMessage"] = "帳號已建立，但確認信寄送失敗。請使用重寄確認信功能。";
-        }
-
-        return RedirectToPage("./Login");
+            values: new { area = "Identity", userId = user.Id, code },
+            protocol: Request.Scheme)
+            ?? throw new InvalidOperationException("無法產生確認連結。");
+        await _emailSender.SendConfirmationLinkAsync(user, email, confirmationLink);
     }
 
     private void AddIdentityErrors(IdentityResult result)

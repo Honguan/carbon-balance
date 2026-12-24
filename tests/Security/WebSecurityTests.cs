@@ -46,6 +46,30 @@ public sealed class WebSecurityTests : IClassFixture<WebSecurityTests.Factory>
         Assert.False(IsFreshAuthentication("unknown", now, now));
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/Import")]
+    [InlineData("/Identity/Account/Login")]
+    public async Task AnonymousMultipartRequest_IsChallengedBeforeTakingAnUploadSlot(string path)
+    {
+        using var content = new MultipartFormDataContent { { new StringContent("x"), "file", "a.csv" } };
+
+        using var response = await _client.PostAsync(path, content);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Contains("/Identity/Account/Login", response.Headers.Location?.ToString());
+    }
+
+    [Fact]
+    public async Task SecondFactor_IsNeverSkippedForARememberedBrowser()
+    {
+        await using var provider = CreateIdentityProvider(useDevelopmentAuthenticationPolicy: false);
+        await using var scope = provider.CreateAsyncScope();
+
+        Assert.False(await scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>()
+            .IsTwoFactorClientRememberedAsync(new ApplicationUser()));
+    }
+
     [Fact]
     public async Task ProductionAuthenticationPolicy_IsPassphraseFriendlyAndRejectsCompromisedPasswords()
     {
