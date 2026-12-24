@@ -151,6 +151,10 @@ assert.equal(rawUnit.value, "kg", "An entered unit of another dimension follows 
 rawUnit.value = "g";
 rawUnit.selectedOptions = canonicalUnit.selectedOptions;
 activity.dispatch("change", { target: factor });
+assert.equal(rawUnit.value, "kg", "A unit nobody entered follows the factor");
+rawUnit.value = "g";
+activity.dispatch("change", { target: rawUnit });
+activity.dispatch("change", { target: factor });
 assert.equal(rawUnit.value, "g", "An entered unit of the same dimension is kept");
 kind.selectedOptions[0].dataset.formulaKind = "transport";
 activity.dispatch("change");

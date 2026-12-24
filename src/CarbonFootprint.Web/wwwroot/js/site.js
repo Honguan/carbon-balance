@@ -149,7 +149,9 @@ const initializeSite = (root = document) => {
                 : null;
         };
 
+        let unitEntered = Boolean(form.querySelector("[name='activityId']")) || form.dataset.unsaved === "true";
         const updatePreview = (event) => {
+            if (event?.target === rawUnitSelect) unitEntered = true;
             const formulaKind = selectedFormulaKind();
             const isTransport = formulaKind === "transport";
             const isUse = formulaKind === "use";
@@ -169,7 +171,7 @@ const initializeSite = (root = document) => {
                 // The factor decides the calculation unit; an entered unit of the same dimension is kept and converted.
                 canonicalUnitSelect.value = factorSelect.selectedOptions[0].dataset.factorUnit;
                 const dimension = (select) => select?.selectedOptions?.[0]?.dataset.dimension;
-                if (dimension(rawUnitSelect) !== dimension(canonicalUnitSelect)) {
+                if (!unitEntered || dimension(rawUnitSelect) !== dimension(canonicalUnitSelect)) {
                     rawUnitSelect.value = canonicalUnitSelect.value;
                 }
             }

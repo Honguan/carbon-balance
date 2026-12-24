@@ -14,7 +14,7 @@
 
         @if (!Model.CanManageOrganization || !Model.HasVerifiedMfa)
         {
-            <p class="alert alert-info">只有已完成多因素驗證的組織擁有者或管理員可以修改 SMTP 設定及寄送測試信。</p>
+            <p class="alert alert-info">只有已完成兩步驟驗證的組織擁有者或管理員可以修改 SMTP 設定及寄送測試信。</p>
         }
         else
         {

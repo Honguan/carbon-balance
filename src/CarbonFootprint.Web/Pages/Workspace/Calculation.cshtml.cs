@@ -101,7 +101,7 @@ public sealed class WorkspaceCalculationModel(
     protected override async Task LoadSectionAsync(CancellationToken cancellationToken)
     {
         CalculateBlocker = !IsSelectedProjectEditable ? "盤查已送審或鎖定，只有草稿與退回補正狀態可以計算。"
-            : !HasVerifiedMfa ? "須以雙因素驗證登入。"
+            : !HasVerifiedMfa ? "須以兩步驟驗證登入。"
             : !await IsAllowedAsync(OrganizationPermission.CreateCalculationRun) ? "您的角色沒有計算權限。"
             : null;
         if (ProjectVersionId is not { } projectId)

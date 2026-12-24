@@ -20,7 +20,7 @@
                 </fieldset>
                 @if (!Model.CanManageFactors || !Model.HasVerifiedMfa)
                 {
-                    <p class="workspace-select-help mt-2">此操作需要係數管理權限，且須完成多因素驗證。</p>
+                    <p class="workspace-select-help mt-2">此操作需要係數管理權限，且須完成兩步驟驗證。</p>
                 }
             </form>
             <p class="workspace-select-help mt-2 mb-0">未設定自有金鑰時，系統會從政府資料開放平臺取得目前的官方 JSON 公開下載網址。</p>
@@ -171,7 +171,7 @@
                                 </fieldset>
                                 @if (!Model.CanManageFactors || !Model.HasVerifiedMfa)
                                 {
-                                    <p class="workspace-select-help mt-2">此操作需要係數管理權限，且須完成多因素驗證。</p>
+                                    <p class="workspace-select-help mt-2">此操作需要係數管理權限，且須完成兩步驟驗證。</p>
                                 }
                             </form>
                             <form class="d-inline" method="post" asp-page="/Workspace" asp-page-handler="PublishFactor" preserve-input-for="PublishFactor-@factor.Id" asp-route-section="factors" asp-route-projectVersionId="@Model.ProjectVersionId">
@@ -220,7 +220,7 @@
                                 </fieldset>
                                 @if (!Model.CanManageFactors || !Model.HasVerifiedMfa)
                                 {
-                                    <p class="workspace-select-help mt-2">此操作需要係數管理權限，且須完成多因素驗證。</p>
+                                    <p class="workspace-select-help mt-2">此操作需要係數管理權限，且須完成兩步驟驗證。</p>
                                 }
                             </form>
                             </details>

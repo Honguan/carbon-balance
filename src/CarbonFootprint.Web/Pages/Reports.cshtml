@@ -14,7 +14,7 @@ else
 {
     @if (!Model.CanExport)
     {
-        <p class="alert alert-info">匯出需要檢視權限及雙因素驗證。<a asp-area="Identity" asp-page="/Account/Manage/TwoFactorAuthentication">設定雙因素驗證</a></p>
+        <p class="alert alert-info">匯出需要檢視權限及兩步驟驗證。<a asp-area="Identity" asp-page="/Account/Manage/TwoFactorAuthentication">設定兩步驟驗證</a></p>
     }
     @if (Model.InvalidRunIds.Count > 0)
     {

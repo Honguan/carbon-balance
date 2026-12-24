@@ -98,7 +98,7 @@ public sealed class ImportModel(
         ProjectLabel = $"{project.NameZhTw} 盤查第 {project.VersionNumber} 版（{project.PeriodStart:yyyy-MM-dd}～{project.PeriodEnd:yyyy-MM-dd}）";
         Sources = (await (from item in db.InventoryProjectVersions.AsNoTracking()
                           join product in db.ProductVersions.AsNoTracking() on item.ProductVersionId equals product.Id
-                          where db.ActivityData.Any(activity => activity.InventoryProjectVersionId == item.Id && activity.RetiredAt == null)
+                          where item.Id != ProjectVersionId && db.ActivityData.Any(activity => activity.InventoryProjectVersionId == item.Id && activity.RetiredAt == null)
                           orderby item.CreatedAt descending
                           select new { item.Id, product.NameZhTw, item.VersionNumber, item.PeriodStart, item.PeriodEnd }).Take(50).ToArrayAsync(cancellationToken))
             .Select(item => (item.Id, $"{item.NameZhTw} 盤查第 {item.VersionNumber} 版（{item.PeriodStart:yyyy-MM-dd}～{item.PeriodEnd:yyyy-MM-dd}）")).ToArray();

@@ -90,7 +90,7 @@ else
 
     @if (!Model.HasVerifiedMfa)
     {
-        <p class="alert alert-info">計算、提交、審查與組織管理需要以雙因素驗證登入。尚未設定者請先<a asp-area="Identity" asp-page="/Account/Manage/TwoFactorAuthentication">設定雙因素驗證</a>；已設定者請登出後重新登入並輸入驗證碼。</p>
+        <p class="alert alert-info">計算、提交、審查與組織管理需要以兩步驟驗證登入。尚未設定者請先<a asp-area="Identity" asp-page="/Account/Manage/TwoFactorAuthentication">設定兩步驟驗證</a>；已設定者請登出後重新登入並輸入驗證碼。</p>
     }
     <div id="workspace-content" data-workspace-content>
     @if (Model.Section is "product" or "pcr" or "inventory")
