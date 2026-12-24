@@ -3,6 +3,7 @@ using System.Text;
 using CarbonFootprint.Application.Inventories;
 using CarbonFootprint.Application.Operations;
 using CarbonFootprint.Domain.Modules.Evidence;
+using CarbonFootprint.Domain.Modules.Standards;
 using CarbonFootprint.Infrastructure.Evidence;
 using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Persistence;
@@ -254,6 +255,84 @@ public sealed class EvidenceDocumentServiceTests
         Assert.Equal(lockedAt, (await db.EvidenceDocumentVersions.AsNoTracking().SingleAsync()).RetentionLockedAt);
         Assert.Null((await db.ActivityData.AsNoTracking().SingleAsync(item => item.Id == fixture.ActivityId)).EvidenceSha256);
         Assert.Equal(1, await db.AuditEvents.AsNoTracking().CountAsync(item => item.Action == "evidence.unlinked"));
+    }
+
+    [Fact]
+    public async Task PcrPoolAndSampleEvidence_IsEditableOnlyWhileTheRecordIs_AndLockedWithIt()
+    {
+        var fixture = await SeedAsync("UnderVerification", withActivity: true);
+        var store = new FakeStore();
+        var (verifier, poolId, sampleId) = (Context(), Guid.NewGuid(), Guid.NewGuid());
+        await using var db = Db(fixture.OrganizationId);
+        var pcr = PostgreSqlPersistenceTests.CreatePcrVersion(fixture.OrganizationId, PcrPublicationStatus.Draft);
+        var verification = new InventoryVerificationRecord
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = fixture.OrganizationId,
+            InventoryProjectVersionId = fixture.ProjectId,
+            VerificationOrganization = "Verifier Ltd",
+            VerifierQualification = "Lead",
+            EngagementReference = "ENG-1",
+            Scope = "all",
+            VerifierUserId = verifier.ActorId!.Value,
+            RequestedAt = DateTimeOffset.UtcNow
+        };
+        db.AddRange(pcr, verification, new InventoryVerificationSampleRecord
+        {
+            Id = sampleId,
+            OrganizationId = fixture.OrganizationId,
+            VerificationId = verification.Id,
+            TargetType = "Activity",
+            TargetId = fixture.ActivityId,
+            Reason = "reason",
+            Procedure = "procedure",
+            Result = "result",
+            CreatedAt = DateTimeOffset.UtcNow
+        }, new AllocationPoolRecord
+        {
+            Id = poolId,
+            OrganizationId = fixture.OrganizationId,
+            PoolKey = Guid.NewGuid(),
+            VersionNumber = 1,
+            Name = "Steam",
+            Method = "Mass",
+            BasisUnitCode = "kg",
+            Status = "Draft",
+            TotalBasis = 1m,
+            CreatedAt = DateTimeOffset.UtcNow
+        }, new AllocationPoolShareRecord
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = fixture.OrganizationId,
+            AllocationPoolId = poolId,
+            ProductVersionId = await db.ProductVersions.Select(item => item.Id).SingleAsync(),
+            BasisValue = 1m,
+            Share = 1m
+        });
+        await db.SaveChangesAsync();
+
+        var targets = new[]
+        {
+            (EvidenceTargetTypes.PcrVersion, pcr.Id), (EvidenceTargetTypes.AllocationPool, poolId), (EvidenceTargetTypes.VerificationSample, sampleId)
+        };
+        foreach (var (type, id) in targets)
+        {
+            Assert.Equal(OperationStatus.Forbidden, (await Service(db, fixture, store, allowed: false).UploadAsync(verifier, type, id, Upload(type, "Other"), default)).Status);
+            Assert.Equal(OperationStatus.NotFound, (await Service(db, fixture, store).UploadAsync(verifier, type, Guid.NewGuid(), Upload(type, "Other"), default)).Status);
+            Assert.True((await Service(db, fixture, store).UploadAsync(verifier, type, id, Upload(type, "Other"), default)).Succeeded);
+            Assert.Equal(Sha(type), Assert.Single(await EvidenceIndex.ReadAsync(db, type, [id], default)).Sha256);
+        }
+        Assert.Equal(OperationStatus.Invalid,
+            (await Service(db, fixture, store).UploadAsync(Context(), EvidenceTargetTypes.VerificationSample, sampleId, Upload("other", "Other"), default)).Status);
+
+        Assert.True((await new AllocationPoolService(db, new Authorizer(true), new Scope(fixture.OrganizationId))
+            .ApproveAsync(Context(), poolId, (await db.AllocationPools.AsNoTracking().SingleAsync()).RowVersion, default)).Succeeded);
+        Assert.NotNull(Assert.Single(await EvidenceIndex.ReadAsync(db, EvidenceTargetTypes.AllocationPool, [poolId], default)).RetentionLockedAt);
+        pcr.PublicationStatus = nameof(PcrPublicationStatus.Published);
+        verification.ConcludedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        foreach (var (type, id) in targets)
+            Assert.Equal(OperationStatus.Invalid, (await Service(db, fixture, store).UploadAsync(verifier, type, id, Upload("late", "Other"), default)).Status);
     }
 
     private static EvidenceDocumentService Service(CarbonFootprintDbContext db, Fixture fixture, FakeStore store, bool allowed = true) =>

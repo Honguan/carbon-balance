@@ -1,0 +1,50 @@
+@page
+@using CarbonFootprint.Infrastructure.Governance
+@model CarbonFootprint.Web.Pages.NotificationsModel
+@{
+    ViewData["Title"] = "待辦通知";
+    var today = DateOnly.FromDateTime(DateTime.UtcNow);
+    string Kind(NotificationKind kind) => kind switch
+    {
+        NotificationKind.VerificationAssigned => "指派給您的查驗",
+        NotificationKind.FindingAssigned => "由您負責的發現",
+        NotificationKind.InventoryReturned => "盤查已退回補正",
+        NotificationKind.VerificationPassed => "查驗通過，待發布",
+        _ => "查驗未通過，須建立新版本"
+    };
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">盤查治理</p>
+    <h1>待辦通知</h1>
+    <p>列出目前等待您處理的指派、退回與查驗結果。事項處理完成後會自動消失。</p>
+</header>
+
+<section class="card mb-3" aria-label="待辦通知清單">
+    <div class="card-body">
+        @if (Model.Items.Count == 0)
+        {
+            <p class="workspace-empty">目前沒有待辦事項。</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table" id="notifications">
+                    <thead><tr><th scope="col">事項</th><th scope="col">盤查</th><th scope="col">內容</th><th scope="col">期限</th><th scope="col">通知日期</th></tr></thead>
+                    <tbody>
+                        @foreach (var item in Model.Items)
+                        {
+                            <tr data-notification-kind="@item.Kind">
+                                <td>@Kind(item.Kind)</td>
+                                <td><a asp-page="/Review" asp-route-projectVersionId="@item.ProjectVersionId">@item.ProductName 盤查第 @item.InventoryVersion 版</a></td>
+                                <td>@item.Detail</td>
+                                <td>@(item.DueDate?.ToString("yyyy-MM-dd") ?? "—") @if (item.DueDate < today) { <strong class="text-danger">已逾期</strong> }</td>
+                                <td>@item.Since.ToLocalTime().ToString("yyyy-MM-dd")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</section>

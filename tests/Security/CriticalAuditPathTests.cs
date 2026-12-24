@@ -36,7 +36,7 @@ public sealed class CriticalAuditPathTests
         // Extracted operations: every one that persists must append its audit before the first save.
         var persisting = new List<string>();
         foreach (var service in new[] { "ActivityDataService", "OrganizationAdministrationService", "ProductCatalogueService", "InventoryProjectService",
-                     "PcrGovernanceService", "FactorGovernanceService", "EvidenceDocumentService", "InventoryWorkflowService", "InventoryWorkflowService.Findings" })
+                     "PcrGovernanceService", "FactorGovernanceService", "EvidenceDocumentService", "InventoryWorkflowService", "InventoryWorkflowService.Findings", "InventoryWorkflowService.Sampling" })
         {
             var serviceSource = File.ReadAllText(Path.Combine(root, $"src/CarbonFootprint.Infrastructure/Governance/{service}.cs"));
             foreach (var operation in serviceSource.Split("public async Task<OperationResult> ")[1..])
@@ -55,7 +55,7 @@ public sealed class CriticalAuditPathTests
                      "RevokeInvitationAsync", "RevokeMemberAsync", "CreateFacilityAsync", "CreateProductAsync",
                      "CreateAsync", "UpdateDeclarationsAsync", "SetStageApplicabilityAsync", "SupersedeAsync", "PublishAsync", "WithdrawAsync",
                      "SubmitAsync", "StartReviewAsync", "ReviewAsync", "AddFindingAsync", "RespondToFindingAsync", "CloseFindingAsync",
-                     "RequestVerificationAsync", "StartVerificationAsync", "ConcludeVerificationAsync", "ExpireAsync", "RevokeAsync" })
+                     "RequestVerificationAsync", "StartVerificationAsync", "ConcludeVerificationAsync", "AddSampleAsync", "RemoveSampleAsync", "ExpireAsync", "RevokeAsync" })
             Assert.Contains(critical, persisting);
     }
 

@@ -28,6 +28,7 @@ public static class AuditProjection
         [typeof(InventoryReviewCycleRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "CycleNumber", "SubmittedBy", "SubmittedAt", "ReadinessReportSha256", "CalculationRunId", "InputSha256", "Outcome", "DecidedBy", "DecidedAt"],
         [typeof(InventoryReviewFindingRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "CycleNumber", "Phase", "Severity", "Category", "TargetType", "TargetId", "OwnerUserId", "DueDate", "Status", "RespondedBy", "RespondedAt", "ResolvedBy", "ResolvedAt", "CreatedBy", "CreatedAt"],
         [typeof(InventoryVerificationRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "VerifierUserId", "RequestedBy", "RequestedAt", "StartedAt", "Conclusion", "StatementSha256", "ConcludedAt"],
+        [typeof(InventoryVerificationSampleRecord)] = ["Id", "OrganizationId", "VerificationId", "TargetType", "TargetId", "CreatedBy", "CreatedAt", "RemovedBy", "RemovedAt"],
         [typeof(EvidenceDocumentRecord)] = ["Id", "OrganizationId", "Category", "CoverageStart", "CoverageEnd", "CreatedBy", "CreatedAt"],
         [typeof(EvidenceDocumentVersionRecord)] = ["Id", "OrganizationId", "DocumentId", "VersionNumber", "ContentType", "SizeBytes", "ScanStatus", "ScanEngine", "ScanEngineVersion", "StorageStatus", "UploadedBy", "UploadedAt", "RetentionLockedAt"],
         [typeof(EvidenceLinkRecord)] = ["Id", "OrganizationId", "DocumentVersionId", "TargetType", "TargetId", "CreatedBy", "CreatedAt", "RemovedBy", "RemovedAt"],

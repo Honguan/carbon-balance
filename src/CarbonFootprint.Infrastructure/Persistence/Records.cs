@@ -188,6 +188,23 @@ public sealed class InventoryVerificationRecord : IOrganizationOwned
     public DateTimeOffset? ConcludedAt { get; set; }
 }
 
+/// <summary>One record sampled during a verification; append-only apart from its withdrawal.</summary>
+public sealed class InventoryVerificationSampleRecord : IOrganizationOwned
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid VerificationId { get; set; }
+    public required string TargetType { get; set; }
+    public Guid TargetId { get; set; }
+    public required string Reason { get; set; }
+    public required string Procedure { get; set; }
+    public required string Result { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public Guid? RemovedBy { get; set; }
+    public DateTimeOffset? RemovedAt { get; set; }
+}
+
 public sealed class PcrVersionRecord : IOrganizationOwned
 {
     /// <summary>PostgreSQL xmin; optimistic concurrency token for mutable drafts and workflow state.</summary>

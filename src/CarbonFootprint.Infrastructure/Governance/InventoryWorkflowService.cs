@@ -42,6 +42,8 @@ public sealed partial class InventoryWorkflowService(
         var activityIds = await db.ActivityData.Where(item => item.InventoryProjectVersionId == project.Id && item.RetiredAt == null)
             .Select(item => item.Id).ToArrayAsync(cancellationToken);
         await EvidenceDocumentService.LockRetentionAsync(db, EvidenceTargetTypes.Activity, activityIds, cancellationToken);
+        var runIds = await db.CalculationRuns.Where(item => item.ProjectVersionId == project.Id).Select(item => item.Id).ToArrayAsync(cancellationToken);
+        await EvidenceDocumentService.LockRetentionAsync(db, EvidenceTargetTypes.CalculationRun, runIds, cancellationToken);
         // Each submission is preserved as a cycle tied to the exact calculation input it was submitted with.
         var run = await db.CalculationRuns.AsNoTracking().Where(item => item.ProjectVersionId == project.Id)
             .OrderByDescending(item => item.CreatedAt).Select(item => new { item.Id, item.InputSha256 }).FirstOrDefaultAsync(cancellationToken);
@@ -186,9 +188,12 @@ public sealed partial class InventoryWorkflowService(
         var verification = await CurrentVerificationAsync(project!.Id, cancellationToken);
         if (verification is null || verification.VerifierUserId != context.ActorId)
             return OperationResult.Invalid("verification", "只有被指派的查驗人員可以作成查驗結論。");
-        if (string.IsNullOrWhiteSpace(conclusion.SamplingPlan) || string.IsNullOrWhiteSpace(conclusion.SamplingRecords)
+        if (string.IsNullOrWhiteSpace(conclusion.SamplingPlan)
             || string.IsNullOrWhiteSpace(conclusion.ChecklistSummary) || string.IsNullOrWhiteSpace(conclusion.Statement))
-            return OperationResult.Invalid("verification", "抽樣計畫、抽樣紀錄、查核清單與查驗結論聲明皆為必填。");
+            return OperationResult.Invalid("verification", "抽樣計畫、查核清單與查驗結論聲明皆為必填。");
+        var sampleIds = await db.InventoryVerificationSamples.Where(item => item.VerificationId == verification.Id && item.RemovedAt == null)
+            .Select(item => item.Id).ToArrayAsync(cancellationToken);
+        if (sampleIds.Length == 0) return OperationResult.Invalid("verification", "作成查驗結論前必須至少記錄一筆抽樣項目。");
 
         string? statementSha256 = null;
         if (conclusion.Decision == InventoryWorkflowStatus.Verified)
@@ -205,13 +210,13 @@ public sealed partial class InventoryWorkflowService(
         var now = DateTimeOffset.UtcNow;
         project.WorkflowStatus = conclusion.Decision.ToString();
         verification.SamplingPlan = conclusion.SamplingPlan.Trim();
-        verification.SamplingRecords = conclusion.SamplingRecords.Trim();
         verification.ChecklistSummary = conclusion.ChecklistSummary.Trim();
         verification.ConclusionStatement = conclusion.Statement.Trim();
         verification.Conclusion = conclusion.Decision.ToString();
         verification.StatementSha256 = statementSha256;
         verification.ConcludedAt = now;
         await EvidenceDocumentService.LockRetentionAsync(db, EvidenceTargetTypes.Verification, [verification.Id], cancellationToken);
+        await EvidenceDocumentService.LockRetentionAsync(db, EvidenceTargetTypes.VerificationSample, sampleIds, cancellationToken);
         await LockFindingEvidenceAsync(project.Id, cancellationToken);
         OperationAudit.AppendTracked(db, context, OrganizationId, transition!.Action, ResourceType, project.Id,
             reason: verification.ConclusionStatement,
@@ -277,10 +282,12 @@ public sealed partial class InventoryWorkflowService(
     {
         if (actorId is not { } actor) return false;
         var activityIds = db.ActivityData.Where(item => item.InventoryProjectVersionId == projectVersionId).Select(item => item.Id);
-        var links = db.EvidenceLinks.Where(item => item.TargetType == EvidenceTargetTypes.Activity && activityIds.Contains(item.TargetId));
+        var runIds = db.CalculationRuns.Where(item => item.ProjectVersionId == projectVersionId).Select(item => item.Id);
+        var links = db.EvidenceLinks.Where(item => (item.TargetType == EvidenceTargetTypes.Activity && activityIds.Contains(item.TargetId))
+            || (item.TargetType == EvidenceTargetTypes.CalculationRun && runIds.Contains(item.TargetId)));
         var resourceIds = activityIds
             .Concat(db.LifecycleStageDeclarations.Where(item => item.InventoryProjectVersionId == projectVersionId).Select(item => item.Id))
-            .Concat(db.CalculationRuns.Where(item => item.ProjectVersionId == projectVersionId).Select(item => item.Id))
+            .Concat(runIds)
             .Concat(links.Select(item => item.Id))
             .Concat(links.Select(item => item.DocumentVersionId));
         var actions = await db.AuditEvents.AsNoTracking()

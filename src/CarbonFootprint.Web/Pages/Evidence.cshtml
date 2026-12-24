@@ -6,6 +6,15 @@
     ViewData["Title"] = "佐證文件";
     var isActivity = Model.TargetType == EvidenceTargetTypes.Activity;
     var isFactor = Model.TargetType == EvidenceTargetTypes.Factor;
+    var area = Model.TargetType switch
+    {
+        EvidenceTargetTypes.Activity => "活動數據",
+        EvidenceTargetTypes.Factor => "排放係數",
+        EvidenceTargetTypes.PcrVersion => "PCR 規則",
+        EvidenceTargetTypes.AllocationPool => "分配池",
+        EvidenceTargetTypes.CalculationRun => "計算版本",
+        _ => "審查與查驗"
+    };
     var defaultCategory = Model.TargetType switch
     {
         EvidenceTargetTypes.Factor => EvidenceCategories.FactorSource,
@@ -15,7 +24,7 @@
 }
 
 <header class="workspace-hero">
-    <p class="workspace-eyebrow">@(isActivity ? "活動數據" : isFactor ? "排放係數" : "審查與查驗") / 佐證文件</p>
+    <p class="workspace-eyebrow">@area / 佐證文件</p>
     <h1>@Model.TargetName 的佐證文件</h1>
     <p>一筆資料可以附多份文件。更換檔案會建立新版本，舊版本與雜湊保留不變；每次下載都會留下存取紀錄。</p>
     @if (isActivity)
@@ -25,6 +34,18 @@
     else if (isFactor)
     {
         <a asp-page="/Workspace" asp-route-section="factors">返回排放係數</a>
+    }
+    else if (Model.TargetType == EvidenceTargetTypes.PcrVersion)
+    {
+        <a asp-page="/Workspace" asp-route-section="pcr">返回 PCR 規則</a>
+    }
+    else if (Model.TargetType == EvidenceTargetTypes.AllocationPool)
+    {
+        <a asp-page="/Allocation">返回分配池</a>
+    }
+    else if (Model.TargetType == EvidenceTargetTypes.CalculationRun)
+    {
+        <a asp-page="/Workspace" asp-route-section="calculation" asp-route-projectVersionId="@Model.ProjectVersionId">返回計算與結果</a>
     }
     else
     {

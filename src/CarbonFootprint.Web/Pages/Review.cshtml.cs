@@ -40,6 +40,9 @@ public sealed class ReviewModel(
     public bool CanManage { get; private set; }
     public Guid? ActorId { get; private set; }
     public IReadOnlyList<CycleView> Cycles { get; private set; } = [];
+    public IReadOnlyList<InventoryVerificationSampleRecord> Samples { get; private set; } = [];
+    public IReadOnlyList<(Guid UserId, string Email)> Members { get; private set; } = [];
+    public IReadOnlyList<(Guid Id, string Name)> Activities { get; private set; } = [];
     public IReadOnlyList<InventoryReviewFindingRecord> Findings { get; private set; } = [];
     public InventoryVerificationRecord? Verification { get; private set; }
     public IReadOnlyList<(Guid UserId, string Email)> Verifiers { get; private set; } = [];
@@ -76,11 +79,19 @@ public sealed class ReviewModel(
     public async Task<IActionResult> OnPostStartVerificationAsync(uint rowVersion, CancellationToken cancellationToken) =>
         await CompleteAsync(await workflow.StartVerificationAsync(Operation(), ProjectVersionId, rowVersion, cancellationToken), cancellationToken);
 
+    public async Task<IActionResult> OnPostAddSampleAsync(
+        string? targetType, Guid? targetId, string? reason, string? procedure, string? result, CancellationToken cancellationToken) =>
+        await CompleteAsync(await workflow.AddSampleAsync(Operation(), ProjectVersionId,
+            new VerificationSampleInput(targetType, targetId, reason, procedure, result), cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostRemoveSampleAsync(Guid sampleId, CancellationToken cancellationToken) =>
+        await CompleteAsync(await workflow.RemoveSampleAsync(Operation(), ProjectVersionId, sampleId, cancellationToken), cancellationToken);
+
     public async Task<IActionResult> OnPostConcludeAsync(
-        InventoryWorkflowStatus decision, string? samplingPlan, string? samplingRecords, string? checklistSummary, string? statement,
+        InventoryWorkflowStatus decision, string? samplingPlan, string? checklistSummary, string? statement,
         uint rowVersion, CancellationToken cancellationToken) =>
         await CompleteAsync(await workflow.ConcludeVerificationAsync(Operation(), ProjectVersionId,
-            new VerificationConclusion(decision, samplingPlan, samplingRecords, checklistSummary, statement), rowVersion, cancellationToken), cancellationToken);
+            new VerificationConclusion(decision, samplingPlan, checklistSummary, statement), rowVersion, cancellationToken), cancellationToken);
 
     public async Task<IActionResult> OnPostPublishAsync(DateOnly validUntil, uint rowVersion, CancellationToken cancellationToken) =>
         await CompleteAsync(await workflow.PublishAsync(Operation(), ProjectVersionId, validUntil, rowVersion, cancellationToken), cancellationToken);
@@ -158,6 +169,18 @@ public sealed class ReviewModel(
             .OrderBy(item => item.CreatedAt).ToArrayAsync(cancellationToken);
         Verification = await db.InventoryVerifications.AsNoTracking().Where(item => item.InventoryProjectVersionId == project.Id)
             .OrderByDescending(item => item.RequestedAt).FirstOrDefaultAsync(cancellationToken);
+        if (Verification is not null)
+            Samples = await db.InventoryVerificationSamples.AsNoTracking().Where(item => item.VerificationId == Verification.Id && item.RemovedAt == null)
+                .OrderBy(item => item.CreatedAt).ToArrayAsync(cancellationToken);
+        Members = (await (from membership in db.OrganizationMemberships.AsNoTracking()
+                          join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
+                          where membership.RevokedAt == null
+                          orderby user.Email
+                          select new { membership.UserId, user.Email }).ToArrayAsync(cancellationToken))
+            .Select(item => (item.UserId, item.Email ?? item.UserId.ToString())).ToArray();
+        Activities = (await db.ActivityData.AsNoTracking().Where(item => item.InventoryProjectVersionId == project.Id && item.RetiredAt == null)
+            .OrderBy(item => item.LifecycleStage).ThenBy(item => item.Name).Select(item => new { item.Id, item.Name }).ToArrayAsync(cancellationToken))
+            .Select(item => (item.Id, item.Name)).ToArray();
         var verifierRole = OrganizationRole.Verifier.ToString();
         Verifiers = (await (from membership in db.OrganizationMemberships.AsNoTracking()
                             join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
