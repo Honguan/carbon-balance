@@ -254,7 +254,7 @@ public sealed partial class InventoryWorkflowService(
     {
         var (failure, project, transition) = await BeginAsync(context, projectVersionId, InventoryWorkflowStatus.Expired, rowVersion, "ExpireInventory", cancellationToken);
         if (failure is not null) return failure;
-        if (project!.ValidUntil is not { } validUntil || validUntil >= DateOnly.FromDateTime(DateTime.UtcNow))
+        if (!InventoryWorkflow.IsPastValidity(project!.ValidUntil, DateOnly.FromDateTime(DateTime.UtcNow)))
             return OperationResult.Invalid("publication", "尚未超過有效期限，不可標示為過期。");
         project.WorkflowStatus = InventoryWorkflowStatus.Expired.ToString();
         OperationAudit.AppendTracked(db, context, OrganizationId, transition!.Action, ResourceType, project.Id);

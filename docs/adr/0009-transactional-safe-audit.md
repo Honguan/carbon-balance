@@ -9,7 +9,7 @@
 
 `audit-v1`／`safe-resource-projection-v1` 對逐資源固定安全欄位計算 SHA-256。更新在 Save 前讀取明確欄位的 EF original/current snapshot；不序列化 entity 或整份 OriginalValues。dictionary 以 ordinal key 排序，decimal 保留數值但移除無意義 scale，時間固定 UTC 微秒精度。actor、原因、session 與 metadata 不參與 state hash。create 為 null→hash，delete 為 hash→null；attempt／export 明確記錄無 mutation 的原因。
 
-metadata 保存 schemaVersion、operation、hashScope、changedFields、safeChanges、reason、sessionReference、correlationId。source／manifest／artifact SHA 使用具名 metadata，不直接當作 state hash。SMTP 憑證、email、邀請／登入 token、password hash、security／concurrency stamp 不納入 projection；憑證變更僅記 boolean。sessionReference 使用框架認證時間與使用者 ID 的摘要，不保存 cookie 或 token。
+metadata 保存 schemaVersion、operation、hashScope、changedFields、safeChanges、reason、sessionReference、correlationId。source／manifest／artifact SHA 使用具名 metadata，不直接當作 state hash。SMTP 憑證、email、邀請／登入 token、password hash、security／concurrency stamp 不納入 projection；憑證變更僅記 boolean。sessionReference 使用框架認證時間與使用者 ID 的摘要，不保存 cookie 或 token。盤查的排除項目、假設、估算理由與階段適用性理由屬盤查聲明，以原文納入 projection；使用者不應在其中填寫個人資料或憑證。
 
 租戶事件維持 `app.audit_events`；跨組織管理／同步維持 `identity.system_audit_events`，共用安全契約與 before/after 欄位。歷史 `{}` 事件不回填或宣稱可重建。尚未整合的治理 PR #31 不在此決策重建。
 

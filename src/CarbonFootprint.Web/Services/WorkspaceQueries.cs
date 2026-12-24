@@ -49,16 +49,30 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
     public const int MaxSelectableFactors = 1000;
     public const int MaxListedCalculationLines = 200;
 
-    /// <summary>Newest projects first, bounded; the requested project is always included when it exists.</summary>
-    public async Task<ProjectPicker> ListProjectsAsync(Guid? requestedProjectId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Newest projects first, bounded, optionally filtered by product name; the requested project is always included
+    /// when it exists, and a search without any result lists the newest project.
+    /// </summary>
+    public async Task<ProjectPicker> ListProjectsAsync(Guid? requestedProjectId, string? search, CancellationToken cancellationToken)
     {
         var query = db.InventoryProjectVersions.AsNoTracking();
         var total = await query.CountAsync(cancellationToken);
-        var projects = await query.OrderByDescending(item => item.CreatedAt).Take(MaxListedProjects).ToListAsync(cancellationToken);
+        var matching = query;
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = LikePattern(search);
+            matching = query.Where(item => db.ProductVersions.Any(product => product.Id == item.ProductVersionId
+                && EF.Functions.ILike(product.NameZhTw, pattern, "\\")));
+        }
+        var projects = await matching.OrderByDescending(item => item.CreatedAt).Take(MaxListedProjects).ToListAsync(cancellationToken);
         if (requestedProjectId.HasValue && projects.All(item => item.Id != requestedProjectId.Value)
             && await query.SingleOrDefaultAsync(item => item.Id == requestedProjectId.Value, cancellationToken) is { } requested)
         {
             projects.Add(requested);
+        }
+        if (projects.Count == 0 && total > 0)
+        {
+            projects.Add(await query.OrderByDescending(item => item.CreatedAt).FirstAsync(cancellationToken));
         }
         return new ProjectPicker(projects, total);
     }
@@ -95,15 +109,7 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
     public async Task<FactorPage> ListFactorsAsync(string? search, int page, CancellationToken cancellationToken)
     {
         // The organization governs its own factors here; global official factors are managed on /FactorCatalogue.
-        var query = db.EmissionFactorVersions.AsNoTracking().Where(item => item.OrganizationId != null);
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-            query = query.Where(item => EF.Functions.ILike(item.Name, pattern, "\\")
-                || EF.Functions.ILike(item.DenominatorUnitCode, pattern, "\\")
-                || EF.Functions.ILike(item.SourceName, pattern, "\\")
-                || EF.Functions.ILike(item.SourceDatasetVersion, pattern, "\\"));
-        }
+        var query = MatchFactors(db.EmissionFactorVersions.AsNoTracking().Where(item => item.OrganizationId != null), search);
         var total = await query.CountAsync(cancellationToken);
         var pageCount = Math.Max(1, (total + FactorPageSize - 1) / FactorPageSize);
         var current = Math.Clamp(page, 1, pageCount);
@@ -112,9 +118,32 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
         return new FactorPage(items, total, pageCount, current);
     }
 
-    /// <summary>Activities of one project (one stage when given), with only the evidence and factors they reference.</summary>
+    /// <summary>ILIKE "contains" pattern with the wildcards of the input taken literally; the escape character is a backslash.</summary>
+    private static string LikePattern(string search) =>
+        "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+
+    /// <summary>Factors whose name, organization alias, unit, source or dataset version contains the search text.</summary>
+    private IQueryable<EmissionFactorVersionRecord> MatchFactors(IQueryable<EmissionFactorVersionRecord> query, string? search)
+    {
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            return query;
+        }
+        var pattern = LikePattern(search);
+        return query.Where(item => EF.Functions.ILike(item.Name, pattern, "\\")
+            || EF.Functions.ILike(item.DenominatorUnitCode, pattern, "\\")
+            || EF.Functions.ILike(item.SourceName, pattern, "\\")
+            || EF.Functions.ILike(item.SourceDatasetVersion, pattern, "\\")
+            || (item.OrganizationId == null && db.OrganizationFactorSettings.Any(setting => setting.FactorId == item.FactorId
+                && EF.Functions.ILike(setting.Alias, pattern, "\\"))));
+    }
+
+    /// <summary>
+    /// Activities of one project (one stage when given), with only the evidence and factors they reference, and the
+    /// published factors matching the search; the edited activity's factor is offered whatever the search.
+    /// </summary>
     public async Task<StageData> LoadStageAsync(
-        Guid projectId, LifecycleStage? stage, Guid? editingActivityId, CancellationToken cancellationToken)
+        Guid projectId, LifecycleStage? stage, Guid? editingActivityId, string? factorSearch, CancellationToken cancellationToken)
     {
         var active = db.ActivityData.AsNoTracking().Where(item => item.InventoryProjectVersionId == projectId && item.RetiredAt == null);
         var scoped = stage is { } value ? active.Where(item => item.LifecycleStage == (int)value) : active;
@@ -136,9 +165,15 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
                 || !db.EmissionFactorVersions.Any(global => global.OrganizationId == null
                     && global.PublicationStatus == FactorPublicationStatus.Published.ToString()
                     && global.OriginalDocumentSha256 == item.OriginalDocumentSha256));
-        var publishedTotal = await published.CountAsync(cancellationToken);
-        var selectable = await published.OrderBy(item => item.Name).ThenBy(item => item.VersionNumber).ThenBy(item => item.Id)
-            .Take(MaxSelectableFactors).ToArrayAsync(cancellationToken);
+        var matching = MatchFactors(published, factorSearch);
+        var matchingTotal = await matching.CountAsync(cancellationToken);
+        var selectable = await matching.OrderBy(item => item.Name).ThenBy(item => item.VersionNumber).ThenBy(item => item.Id)
+            .Take(MaxSelectableFactors).ToListAsync(cancellationToken);
+        if (editing is not null && selectable.All(item => item.Id != editing.FactorVersionId)
+            && await published.SingleOrDefaultAsync(item => item.Id == editing.FactorVersionId, cancellationToken) is { } editingFactor)
+        {
+            selectable.Add(editingFactor);
+        }
         var selectableFactorIds = selectable.Select(item => item.FactorId).ToArray();
         var aliases = await db.OrganizationFactorSettings.AsNoTracking()
             .Where(setting => selectableFactorIds.Contains(setting.FactorId) && setting.Alias != "")
@@ -146,7 +181,7 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
         // Display only: these rows are untracked, so the alias never reaches the global master record.
         foreach (var item in selectable.Where(item => item.OrganizationId == null && aliases.ContainsKey(item.FactorId)))
             item.Name = $"{aliases[item.FactorId]}（{item.Name}）";
-        return new StageData(activities, editing, evidence, referenced, selectable, publishedTotal);
+        return new StageData(activities, editing, evidence, referenced, selectable, matchingTotal);
     }
 
     /// <summary>Latest run with its (capped) lines and warnings, plus the difference against the previous run.</summary>

@@ -16,6 +16,10 @@ public sealed class WorkspaceLifecycleModel(WorkspaceShell shell, IActivityData 
     [BindProperty(SupportsGet = true)]
     public Guid? ActivityId { get; set; }
 
+    /// <summary>Search filter of the offered emission factors.</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? FactorQuery { get; set; }
+
     public PcrVersionRecord? SelectedPcr { get; private set; }
 
     /// <summary>Active activities of the selected stage.</summary>
@@ -125,7 +129,7 @@ public sealed class WorkspaceLifecycleModel(WorkspaceShell shell, IActivityData 
         }
         SelectedPcr = await queries.FindPcrAsync(SelectedProject?.PcrVersionId, cancellationToken);
         var data = await queries.LoadStageAsync(
-            projectId, Stage is null ? null : StageFromSlug(Stage), CanEditInventory ? ActivityId : null, cancellationToken);
+            projectId, Stage is null ? null : StageFromSlug(Stage), CanEditInventory ? ActivityId : null, FactorQuery, cancellationToken);
         Activities = data.Activities;
         EditingActivity = data.EditingActivity;
         EvidenceFiles = data.Evidence;

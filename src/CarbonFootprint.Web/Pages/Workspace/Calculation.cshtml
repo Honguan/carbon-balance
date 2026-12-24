@@ -196,6 +196,10 @@
                                                         {
                                                             <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@WorkspaceModel.StageSlug(findingStage)" asp-route-projectVersionId="@Model.ProjectVersionId">前往該階段</a>
                                                         }
+                                                        else if (finding.Code is "RDY-EXCLUSIONS-BLANK" or "RDY-ASSUMPTIONS-BLANK" or "PCR-CUTOFF-DISCLOSURE" or "RDY-ESTIMATE-RATIO")
+                                                        {
+                                                            <a asp-page="/Workspace" asp-route-section="inventory" asp-route-projectVersionId="@Model.ProjectVersionId" asp-fragment="declarations">前往盤查範圍</a>
+                                                        }
                                                         @if (finding.Severity == ReadinessSeverity.RequiredExplanation)
                                                         {
                                                             var ackKey = $"{finding.Code}|{finding.EntityKey}";

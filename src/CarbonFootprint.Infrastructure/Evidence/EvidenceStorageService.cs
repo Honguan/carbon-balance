@@ -50,7 +50,7 @@ public sealed class EvidenceStorageService : IEvidenceStore
     public async Task<Stream> OpenReadAsync(string objectKey, CancellationToken cancellationToken)
     {
         // Presigned GET for the same reason as the readiness probe: the least-privilege identity cannot HEAD the bucket.
-        using var client = CreateMinioClient();
+        using var client = CreateMinioClient(_options);
         var url = await client.PresignedGetObjectAsync(
             new PresignedGetObjectArgs().WithBucket(_options.Bucket).WithObject(objectKey).WithExpiry(60));
         var http = new HttpClient();
@@ -96,7 +96,7 @@ public sealed class EvidenceStorageService : IEvidenceStore
             {
                 objectKey = $"organizations/{organizationId:N}/evidence/{evidenceId:N}";
                 quarantined.Position = 0;
-                using var minioClient = CreateMinioClient();
+                using var minioClient = CreateMinioClient(_options);
                 await minioClient.PutObjectAsync(
                     new PutObjectArgs()
                         .WithBucket(_options.Bucket)
@@ -147,7 +147,7 @@ public sealed class EvidenceStorageService : IEvidenceStore
     {
         // The SDK's stat/get calls issue a bucket-level HEAD first, which the least-privilege identity cannot
         // perform; a presigned one-byte ranged GET only needs Read on the provisioned sentinel object.
-        using var client = CreateMinioClient();
+        using var client = CreateMinioClient(_options);
         var url = await client.PresignedGetObjectAsync(
             new PresignedGetObjectArgs()
                 .WithBucket(_options.Bucket)
@@ -188,20 +188,20 @@ public sealed class EvidenceStorageService : IEvidenceStore
         return (Convert.ToHexStringLower(hash.GetHashAndReset()), size);
     }
 
-    private IMinioClient CreateMinioClient()
+    internal static IMinioClient CreateMinioClient(ObjectStorageOptions options, HttpClient? httpClient = null)
     {
-        if (string.IsNullOrWhiteSpace(_options.AccessKey) || string.IsNullOrWhiteSpace(_options.SecretKey))
+        if (string.IsNullOrWhiteSpace(options.AccessKey) || string.IsNullOrWhiteSpace(options.SecretKey))
         {
             throw new InvalidOperationException("ObjectStorage access key 與 secret key 尚未設定。");
         }
 
-        var endpoint = new Uri(_options.Endpoint, UriKind.Absolute);
-        return new MinioClient()
+        var endpoint = new Uri(options.Endpoint, UriKind.Absolute);
+        var client = new MinioClient()
             .WithEndpoint(endpoint.Host, endpoint.Port)
-            .WithCredentials(_options.AccessKey, _options.SecretKey)
-            .WithRegion(_options.Region)
-            .WithSSL(endpoint.Scheme == Uri.UriSchemeHttps)
-            .Build();
+            .WithCredentials(options.AccessKey, options.SecretKey)
+            .WithRegion(options.Region)
+            .WithSSL(endpoint.Scheme == Uri.UriSchemeHttps);
+        return (httpClient is null ? client : client.WithHttpClient(httpClient)).Build();
     }
 
     private sealed class OwnedStream(Stream inner, params IDisposable[] owners) : Stream

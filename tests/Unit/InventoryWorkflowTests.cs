@@ -69,9 +69,18 @@ public sealed class InventoryWorkflowTests
     }
 
     [Theory]
+    [InlineData("2026-06-29", true)]
+    [InlineData("2026-06-30", false)]
+    [InlineData("2026-07-01", false)]
+    [InlineData(null, false)]
+    public void Validity_IncludesTheEndDateItself(string? validUntil, bool past) =>
+        Assert.Equal(past, InventoryWorkflow.IsPastValidity(validUntil is null ? null : DateOnly.Parse(validUntil), new DateOnly(2026, 6, 30)));
+
+    [Theory]
     [InlineData("activity.version.created", true)]
     [InlineData("evidence.uploaded", true)]
     [InlineData("inventory.stage.applicability.changed", true)]
+    [InlineData("inventory.declarations.changed", true)]
     [InlineData("calculation.run.created", true)]
     [InlineData("inventory.submitted", true)]
     [InlineData("inventory.approved", false)]

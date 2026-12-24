@@ -134,7 +134,7 @@
         @if (status is InventoryWorkflowStatus.Published or InventoryWorkflowStatus.Verified && Model.CanManage)
         {
             <p class="mt-3">發布日：@Model.Project.PublishedAt?.ToString("yyyy-MM-dd")；有效期限：@Model.Project.ValidUntil?.ToString("yyyy-MM-dd")</p>
-            @if (status == InventoryWorkflowStatus.Published && Model.Project.ValidUntil < DateOnly.FromDateTime(DateTime.UtcNow))
+            @if (status == InventoryWorkflowStatus.Published && InventoryWorkflow.IsPastValidity(Model.Project.ValidUntil, DateOnly.FromDateTime(DateTime.UtcNow)))
             {
                 <form method="post" asp-page-handler="Expire" asp-route-projectVersionId="@Model.ProjectVersionId">
                     <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />

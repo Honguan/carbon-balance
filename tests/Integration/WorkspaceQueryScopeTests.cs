@@ -49,6 +49,25 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
         Assert.Equal(projectIds[0], oldest.Page.ProjectVersionId);
         Assert.Contains(projectIds[0], oldest.Page.InventoryProjects.Select(item => item.Id));
 
+        // The picker search finds an older inventory by product name, lists the current one after the matches, and takes wildcards literally.
+        foreach (var (search, expected) in new[]
+        {
+            ("legacy_%", new[] { projectIds[0], selected }), ("%", [projectIds[0], selected]),
+            ("_", [projectIds[0], selected]), ("S_ope", [selected])
+        })
+        {
+            var found = await LoadAsync(organizationId, reviewerId, selected, (db, shell) =>
+            {
+                var page = Organization(db, shell);
+                page.ProjectQuery = search;
+                return page;
+            });
+            Assert.InRange(found.Queries, 1, 14);
+            Assert.Equal(expected, found.Page.InventoryProjects.Select(item => item.Id));
+            Assert.Equal(ProjectCount, found.Page.InventoryProjectTotal);
+            Assert.Equal(selected, found.Page.ProjectVersionId);
+        }
+
         var factors = await LoadAsync(organizationId, reviewerId, selected, (_, shell) => Factors(shell));
         Assert.InRange(factors.Queries, 1, 20);
         Assert.Equal(CarbonFootprint.Web.Services.WorkspaceQueries.FactorPageSize, factors.Page.Factors.Count);
@@ -67,6 +86,29 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
         Assert.True(lifecycle.Page.SelectableFactorTotal > lifecycle.Page.SelectableFactors.Count);
         Assert.True(lifecycle.Page.ReferencedFactors.Count <= ActivitiesPerProject);
         Assert.All(lifecycle.Page.EvidenceFiles, item => Assert.Contains(item.TargetId, lifecycle.Page.Activities.Select(a => a.Id)));
+
+        // Factor search narrows the offered factors, with wildcards literal; the edited activity's factor stays offered.
+        Task<(WorkspaceLifecycleModel Page, int Queries, double Milliseconds)> Search(string? query, Guid? activityId = null) =>
+            LoadAsync(organizationId, reviewerId, selected, (_, shell) =>
+                new WorkspaceLifecycleModel(shell, null!) { Stage = "raw-material", FactorQuery = query, ActivityId = activityId });
+        var needle = await Search("needle_%");
+        Assert.InRange(needle.Queries, 1, 25);
+        Assert.Equal("Needle_% factor", Assert.Single(needle.Page.SelectableFactors).Name);
+        Assert.Equal(1, needle.Page.SelectableFactorTotal);
+        Assert.Empty((await Search("r_0")).Page.SelectableFactors);
+
+        var activity = lifecycle.Page.Activities.Single(item => item.Name == "Material 000");
+        Assert.DoesNotContain(activity.FactorVersionId, lifecycle.Page.SelectableFactors.Select(item => item.Id)); // beyond the limit
+        var editing = await Search(null, activity.Id);
+        Assert.Contains(activity.FactorVersionId, editing.Page.SelectableFactors.Select(item => item.Id));
+        var editingSearched = await Search("Needle_%", activity.Id);
+        Assert.InRange(editingSearched.Queries, 1, 25);
+        Assert.Equal(2, editingSearched.Page.SelectableFactors.Count);
+        Assert.Contains(activity.FactorVersionId, editingSearched.Page.SelectableFactors.Select(item => item.Id));
+        Assert.Equal(1, editingSearched.Page.SelectableFactorTotal);
+
+        var alias = await SeedAliasedGlobalFactorAsync(organizationId);
+        Assert.Equal($"{alias}（Global master）", Assert.Single((await Search(alias)).Page.SelectableFactors).Name);
 
         var calculation = await LoadAsync(organizationId, reviewerId, selected,
             (db, shell) => new WorkspaceCalculationModel(shell, null!, null!, InventoryServices.Readiness(db), null!));
@@ -90,10 +132,58 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
     private static WorkspaceFactorsModel Factors(WorkspaceShell shell, int page = 1, string? query = null) =>
         new(shell, null!, null!) { FactorPage = page, FactorQuery = query };
 
+    private static async Task<string> SeedAliasedGlobalFactorAsync(Guid organizationId)
+    {
+        var factorId = Guid.NewGuid();
+        var alias = $"Alias {factorId:N}";
+        await using (var catalogue = Db(null)) // global versions are written by the unscoped catalogue
+        {
+            catalogue.EmissionFactorVersions.Add(Factor(Guid.NewGuid(), null, factorId, "Global master",
+                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(factorId.ToByteArray()))));
+            await catalogue.SaveChangesAsync();
+        }
+        await using var db = Db(organizationId);
+        db.OrganizationFactorSettings.Add(new OrganizationFactorSettingRecord
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            FactorId = factorId,
+            Alias = alias
+        });
+        await db.SaveChangesAsync();
+        return alias;
+    }
+
+    private static EmissionFactorVersionRecord Factor(Guid id, Guid? organizationId, Guid factorId, string name, string sha256) => new()
+    {
+        Id = id,
+        OrganizationId = organizationId,
+        FactorId = factorId,
+        VersionNumber = 1,
+        Name = name,
+        Value = 1m,
+        NumeratorUnitCode = "kgCO2e",
+        DenominatorUnitCode = "kg",
+        Geography = "TW",
+        ValidFrom = new DateOnly(2026, 1, 1),
+        PublicationStatus = "Published",
+        SourceDatasetVersion = "v1",
+        LicenseCode = "CC0",
+        SourceType = "government-database",
+        SourceName = "MOENV",
+        SourceReference = "https://example.test/factor",
+        DatasetName = "dataset",
+        OriginalDocumentName = "factor.csv",
+        OriginalDocumentSha256 = sha256,
+        Applicability = "global",
+        ReviewStatus = "Approved"
+    };
+
     private static async Task<List<Guid>> SeedAsync(Guid organizationId, Guid reviewerId)
     {
         var productId = Guid.NewGuid();
         var productVersionId = Guid.NewGuid();
+        var legacyProductVersionId = Guid.NewGuid(); // the oldest inventory's product, named with LIKE wildcards
         await using (var db = Db(organizationId))
         {
             db.Organizations.Add(new OrganizationRecord { Id = organizationId, Name = "Scope fixture" });
@@ -107,6 +197,14 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
                 VersionNumber = 1,
                 NameZhTw = "Scope"
             });
+            db.ProductVersions.Add(new ProductVersionRecord
+            {
+                Id = legacyProductVersionId,
+                OrganizationId = organizationId,
+                ProductId = productId,
+                VersionNumber = 2,
+                NameZhTw = "Legacy_% product"
+            });
             await db.SaveChangesAsync();
         }
 
@@ -119,30 +217,8 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
             {
                 var id = Guid.NewGuid();
                 factorIds.Add(id);
-                db.EmissionFactorVersions.Add(new EmissionFactorVersionRecord
-                {
-                    Id = id,
-                    OrganizationId = organizationId,
-                    FactorId = Guid.NewGuid(),
-                    VersionNumber = 1,
-                    Name = index == 4321 ? "Needle_% factor" : $"Factor {index:D5}",
-                    Value = 1m,
-                    NumeratorUnitCode = "kgCO2e",
-                    DenominatorUnitCode = "kg",
-                    Geography = "TW",
-                    ValidFrom = new DateOnly(2026, 1, 1),
-                    PublicationStatus = "Published",
-                    SourceDatasetVersion = "v1",
-                    LicenseCode = "CC0",
-                    SourceType = "government-database",
-                    SourceName = "MOENV",
-                    SourceReference = "https://example.test/factor",
-                    DatasetName = "dataset",
-                    OriginalDocumentName = "factor.csv",
-                    OriginalDocumentSha256 = new string('a', 64),
-                    Applicability = "global",
-                    ReviewStatus = "Approved"
-                });
+                db.EmissionFactorVersions.Add(Factor(id, organizationId, Guid.NewGuid(),
+                    index == 4321 ? "Needle_% factor" : $"Factor {index:D5}", new string('a', 64)));
             }
             await db.SaveChangesAsync();
         }
@@ -158,7 +234,7 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
             {
                 Id = projectId,
                 OrganizationId = organizationId,
-                ProductVersionId = productVersionId,
+                ProductVersionId = projectIndex == 0 ? legacyProductVersionId : productVersionId,
                 VersionNumber = projectIndex + 1,
                 PeriodStart = new DateOnly(2026, 1, 1),
                 PeriodEnd = new DateOnly(2026, 12, 31),
@@ -229,8 +305,8 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
     private static DbContextOptions<CarbonFootprintDbContext> Options() => new DbContextOptionsBuilder<CarbonFootprintDbContext>()
         .UseNpgsql(Environment.GetEnvironmentVariable("CARBON_TEST_DB_CONNECTION") ?? throw new InvalidOperationException("Isolated database required"))
         .UseSnakeCaseNamingConvention().Options;
-    private static CarbonFootprintDbContext Db(Guid organizationId) => new(Options(), new Scope(organizationId));
-    private sealed record Scope(Guid Id) : IOrganizationScope { public Guid? OrganizationId => Id; }
+    private static CarbonFootprintDbContext Db(Guid? organizationId) => new(Options(), new Scope(organizationId));
+    private sealed record Scope(Guid? Id) : IOrganizationScope { public Guid? OrganizationId => Id; }
     private sealed class AllowAll : IAuthorizationService
     {
         public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, IEnumerable<IAuthorizationRequirement> requirements) => Task.FromResult(AuthorizationResult.Success());

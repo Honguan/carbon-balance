@@ -78,6 +78,9 @@ public static class InventoryWorkflow
         }
     }
 
+    /// <summary>A published version stays valid through its end date; without an end date it never passes validity.</summary>
+    public static bool IsPastValidity(DateOnly? validUntil, DateOnly today) => validUntil < today;
+
     /// <summary>Governed inputs can only change before submission; every later state forces a new inventory version.</summary>
     public static bool AllowsEditing(InventoryWorkflowStatus status) =>
         status is InventoryWorkflowStatus.Draft or InventoryWorkflowStatus.ChangesRequested;
@@ -89,6 +92,7 @@ public static class InventoryWorkflow
     /// <summary>Audit actions that make their actor an author of the version, and so not independent of it.</summary>
     public static bool IsAuthoringAction(string action) =>
         action is "inventory.version.created" or "inventory.submitted" or "calculation.run.created"
+            or "inventory.declarations.changed"
             or "evidence.uploaded" or "evidence.linked" or "evidence.unlinked" or "evidence.version.created"
         || action.StartsWith("inventory.stage.", StringComparison.Ordinal)
         || action.StartsWith("activity.", StringComparison.Ordinal);

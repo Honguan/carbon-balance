@@ -53,7 +53,7 @@ public sealed class CriticalAuditPathTests
         }
         foreach (var critical in new[] { "SaveAsync", "RetireAsync", "UploadAsync", "LinkAsync", "ReplaceAsync", "UnlinkAsync", "SaveMailSettingsAsync", "SendTestMailAsync",
                      "RevokeInvitationAsync", "RevokeMemberAsync", "CreateFacilityAsync", "CreateProductAsync",
-                     "CreateAsync", "SetStageApplicabilityAsync", "SupersedeAsync", "PublishAsync", "WithdrawAsync",
+                     "CreateAsync", "UpdateDeclarationsAsync", "SetStageApplicabilityAsync", "SupersedeAsync", "PublishAsync", "WithdrawAsync",
                      "SubmitAsync", "StartReviewAsync", "ReviewAsync", "AddFindingAsync", "RespondToFindingAsync", "CloseFindingAsync",
                      "RequestVerificationAsync", "StartVerificationAsync", "ConcludeVerificationAsync", "ExpireAsync", "RevokeAsync" })
             Assert.Contains(critical, persisting);

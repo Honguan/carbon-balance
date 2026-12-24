@@ -4,6 +4,7 @@ using CarbonFootprint.Application.Calculations;
 using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Infrastructure;
 using CarbonFootprint.Infrastructure.Evidence;
+using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Identity;
 using CarbonFootprint.Infrastructure.Persistence;
 using CarbonFootprint.Web.Security;
@@ -206,7 +207,44 @@ builder.Services.AddOpenTelemetry()
         }
     });
 
+var cleanOrphanEvidence = args.Contains(OrphanEvidenceCleanup.Command, StringComparer.Ordinal);
+if (cleanOrphanEvidence)
+{
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+}
+
 var app = builder.Build();
+
+if (cleanOrphanEvidence)
+{
+    if (!OrphanEvidenceCleanup.TryParse(args, out var delete, out var minimumAge))
+    {
+        Console.Error.WriteLine(OrphanEvidenceCleanup.Usage);
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    await using var scope = app.Services.CreateAsyncScope();
+    try
+    {
+        using var catalogue = new S3EvidenceObjectCatalogue(builder.Configuration);
+        await new OrphanEvidenceCleanup(
+            scope.ServiceProvider.GetRequiredService<CarbonFootprintDbContext>(), catalogue, TimeProvider.System, Console.Out)
+            .RunAsync(delete, minimumAge, CancellationToken.None);
+    }
+    catch (Exception exception)
+    {
+        var reason = exception switch
+        {
+            OrphanEvidenceCleanupException => exception.Message,
+            HttpRequestException { StatusCode: { } status } => $"物件儲存回應 HTTP {(int)status}",
+            _ => exception.GetType().Name
+        };
+        Console.Error.WriteLine($"孤立物件清理中止，未繼續刪除：{reason}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
 
 if (args.Contains("--repair-canonical-manifests", StringComparer.Ordinal))
 {
@@ -269,6 +307,29 @@ if (args.Contains("--sync-factors", StringComparer.Ordinal))
     catch (Exception exception)
     {
         app.Logger.LogError("Factor synchronization failed ({ErrorCode}); inspect FactorSynchronization audit events and retry --sync-factors. Database migration and web startup are independent.", exception.Data["MoenvErrorCode"] as string ?? exception.GetType().Name);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
+if (args.Contains("--expire-inventories", StringComparer.Ordinal))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    try
+    {
+        var result = await InventoryWorkflowService.ExpireOverdueAsync(
+            scope.ServiceProvider.GetRequiredService<DbContextOptions<CarbonFootprintDbContext>>(),
+            $"expire-inventories-{Guid.NewGuid():N}",
+            CancellationToken.None);
+        app.Logger.LogInformation(
+            "Inventory expiry completed: {ExpiredCount} expired, {SkippedCount} skipped after a concurrent change (version ids: [{SkippedVersionIds}]).",
+            result.ExpiredCount,
+            result.SkippedVersionIds.Count,
+            result.SkippedVersionIds);
+    }
+    catch (Exception exception)
+    {
+        app.Logger.LogError("Inventory expiry failed ({ErrorType}); versions already expired stay committed, retry --expire-inventories.", exception.GetBaseException().GetType().Name);
         Environment.ExitCode = 1;
     }
     return;
