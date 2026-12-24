@@ -2,6 +2,7 @@
 @using CarbonFootprint.Application.Exports
 @using CarbonFootprint.Application.Readiness
 @using CarbonFootprint.Domain.Modules.Inventories
+@using CarbonFootprint.Web.Services
 @model CarbonFootprint.Web.Pages.OverviewModel
 @{
     ViewData["Title"] = "盤查專案總覽";
@@ -99,11 +100,12 @@
                 <h2 class="h5" id="blockers-heading">提交前檢查（阻擋 @readiness.BlockingCount 項）</h2>
                 @if (readiness.Findings.Count == 0) { <p class="workspace-empty">沒有待處理項目。</p> }
                 <ul class="workspace-records" id="readiness-blockers">
-                    @foreach (var finding in readiness.Findings.OrderBy(item => item.Severity))
+                    @foreach (var (finding, hidden) in readiness.Findings.OrderBy(item => item.Severity).FirstOfEach(item => (item.Code, item.Stage)))
                     {
                         <li data-readiness-code="@finding.Code">
                             <strong>[@InventoryDisplayNames.ReadinessSeverity(finding.Severity)]</strong> @finding.Message
                             <a asp-page="/Workspace" asp-all-route-data="@(new RouteValueDictionary(Model.FindingRoute(finding)).ToDictionary(item => item.Key, item => item.Value?.ToString() ?? string.Empty))">前往處理</a>
+                            @if (hidden > 0) { <span class="workspace-help d-block">另有 @hidden 項相同問題。</span> }
                         </li>
                     }
                 </ul>
@@ -132,9 +134,9 @@
         <div class="card-body">
             <h2 class="h5" id="impacts-heading">治理資料變更影響（@Model.Impacts.Count）</h2>
             <ul class="workspace-records" id="project-impacts">
-                @foreach (var impact in Model.Impacts)
+                @foreach (var (impact, hidden) in Model.Impacts.FirstOfEach(item => item.Reason))
                 {
-                    <li>@impact.Subject：@impact.Detail <a asp-page="/Compare">比較與影響</a></li>
+                    <li>@impact.Subject：@impact.Detail <a asp-page="/Compare">比較與影響</a>@(hidden > 0 ? $"　另有 {hidden} 項相同原因。" : "")</li>
                 }
             </ul>
         </div>

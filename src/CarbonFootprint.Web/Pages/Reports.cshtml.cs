@@ -19,6 +19,8 @@ namespace CarbonFootprint.Web.Pages;
 [Authorize]
 public sealed class ReportsModel : PageModel
 {
+    public const int PageSize = 20;
+
     private readonly CarbonFootprintDbContext _dbContext;
     private readonly IAuthorizationService _authorizationService;
     private readonly IOrganizationScope _organizationScope;
@@ -33,6 +35,9 @@ public sealed class ReportsModel : PageModel
         _organizationScope = organizationScope;
     }
 
+    [BindProperty(SupportsGet = true)] public int RunPage { get; set; } = 1;
+    public int RunPageCount { get; private set; } = 1;
+    public int RunTotal { get; private set; }
     public IReadOnlyList<CalculationRunRecord> Runs { get; private set; } = [];
     public IReadOnlySet<Guid> InvalidRunIds { get; private set; } = new HashSet<Guid>();
     public bool CanExport { get; private set; }
@@ -45,8 +50,12 @@ public sealed class ReportsModel : PageModel
         CanExport = await CanViewAsync();
         if (_organizationScope.OrganizationId.HasValue)
         {
+            RunTotal = await _dbContext.CalculationRuns.CountAsync(cancellationToken);
+            RunPageCount = Math.Max(1, (RunTotal + PageSize - 1) / PageSize);
+            RunPage = Math.Clamp(RunPage, 1, RunPageCount);
             Runs = await _dbContext.CalculationRuns.AsNoTracking()
-                .OrderByDescending(item => item.CreatedAt)
+                .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
+                .Skip((RunPage - 1) * PageSize).Take(PageSize)
                 .ToArrayAsync(cancellationToken);
             var rules = new Dictionary<Guid, CanonicalManifest.ReportingRules>();
             var invalidRunIds = new HashSet<Guid>();

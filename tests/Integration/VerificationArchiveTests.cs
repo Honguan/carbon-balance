@@ -180,6 +180,66 @@ public sealed class VerificationArchiveTests
         Assert.All(impacts, item => Assert.Equal(runId, item.LatestRunId));
     }
 
+    [Fact]
+    public async Task ImpactList_ForOneProject_EqualsItsRowsInTheFullList()
+    {
+        var (organizationId, projectId, runId, activityId, factorId) = await SeedCalculatedAsync();
+        await using (var db = CreateContext(organizationId))
+        {
+            (await db.EmissionFactorVersions.SingleAsync(item => item.Id == factorId)).PublicationStatus = FactorPublicationStatus.Withdrawn.ToString();
+            var project = await db.InventoryProjectVersions.AsNoTracking().SingleAsync(item => item.Id == projectId);
+            var activity = await db.ActivityData.AsNoTracking().SingleAsync(item => item.Id == activityId);
+            (project.Id, project.VersionNumber) = (Guid.NewGuid(), 2);
+            (activity.Id, activity.InventoryProjectVersionId) = (Guid.NewGuid(), project.Id);
+            db.InventoryProjectVersions.Add(project);
+            db.ActivityData.Add(activity);
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = CreateContext(organizationId);
+        var all = await ChangeImpactQuery.ListAsync(read, default);
+        Assert.Equal(2, all.Select(item => item.ProjectVersionId).Distinct().Count());
+        foreach (var id in all.Select(item => item.ProjectVersionId).Distinct())
+            Assert.Equal(all.Where(item => item.ProjectVersionId == id), await ChangeImpactQuery.ListAsync(read, default, id));
+        Assert.Contains(await ChangeImpactQuery.ListAsync(read, default, projectId), item => item.LatestRunId == runId);
+        Assert.Empty(await ChangeImpactQuery.ListAsync(read, default, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task Reports_ShowTwentyRunsPerPageNewestFirst_AndValidateOnlyThose()
+    {
+        var (organizationId, _, runId, _, _) = await SeedCalculatedAsync();
+        var newest = DateTimeOffset.UtcNow.AddDays(1);
+        await using (var db = CreateContext(organizationId))
+        {
+            for (var index = 0; index < 44; index++)
+            {
+                var run = await db.CalculationRuns.AsNoTracking().SingleAsync(item => item.Id == runId);
+                (run.Id, run.CreatedAt) = (Guid.NewGuid(), newest.AddMinutes(-index));
+                if (index == 25) run.InputSha256 = new string('0', 64);
+                db.CalculationRuns.Add(run);
+            }
+            await db.SaveChangesAsync();
+        }
+        async Task<ReportsModel> Page(int number)
+        {
+            await using var db = CreateContext(organizationId);
+            var page = new ReportsModel(db, new Authorization(true), new Scope(organizationId)) { RunPage = number, PageContext = new PageContext { HttpContext = new DefaultHttpContext() } };
+            await page.OnGetAsync(default);
+            return page;
+        }
+
+        var pages = new[] { await Page(1), await Page(2), await Page(3) };
+
+        Assert.Equal([20, 20, 5], pages.Select(page => page.Runs.Count));
+        Assert.Equal([0, 1, 0], pages.Select(page => page.InvalidRunIds.Count));
+        Assert.All(pages, page => Assert.Equal((45, 3), (page.RunTotal, page.RunPageCount)));
+        var shown = pages.SelectMany(page => page.Runs).ToArray();
+        Assert.Equal(45, shown.Select(run => run.Id).Distinct().Count());
+        Assert.Equal(shown.Select(run => run.CreatedAt).OrderDescending(), shown.Select(run => run.CreatedAt));
+        Assert.Equal((1, 3), ((await Page(-1)).RunPage, (await Page(99)).RunPage));
+    }
+
     private static Dictionary<string, byte[]> Read(byte[] archive)
     {
         using var zip = new ZipArchive(new MemoryStream(archive));

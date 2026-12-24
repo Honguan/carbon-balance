@@ -12,7 +12,7 @@
     <meta name="theme-color" content="#0f6b4f" />
     <link rel="icon" type="image/svg+xml" href="~/favicon.svg" />
     <title>@ViewData["Title"] - 碳衡產品碳足跡系統</title>
-    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/auth-fixes.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/CarbonFootprint.Web.styles.css" asp-append-version="true" />
@@ -111,8 +111,8 @@
         </footer>
     }
 
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="~/lib/jquery/dist/jquery.min.js" asp-append-version="true"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js" asp-append-version="true"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
 
     @await RenderSectionAsync("Scripts", required: false)

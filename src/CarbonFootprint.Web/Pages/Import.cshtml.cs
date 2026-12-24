@@ -81,7 +81,17 @@ public sealed class ImportModel(
         await file.CopyToAsync(buffer, cancellationToken);
         var context = new OperationContext(User, Guid.TryParse(users.GetUserId(User), out var actorId) ? actorId : null,
             HttpContext.TraceIdentifier, AuditWriter.RequestSessionReference(HttpContext));
-        Outcome = await import.ImportAsync(context, ProjectVersionId, buffer.ToArray(), file.FileName, commit, cancellationToken);
+        try
+        {
+            Outcome = await import.ImportAsync(context, ProjectVersionId, buffer.ToArray(), file.FileName, commit, cancellationToken);
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            ModelState.AddModelError("file", "匯入逾時，未寫入任何活動。請稍後再試，或將檔案拆成較小的批次。");
+            db.ChangeTracker.Clear();
+            HttpContext.RequestAborted = CancellationToken.None; // lets the page render after the deadline
+            return await LoadAsync(CancellationToken.None) ? Page() : NotFound();
+        }
         return Outcome.Status switch
         {
             OperationStatus.Forbidden => Forbid(),

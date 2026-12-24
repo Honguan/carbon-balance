@@ -52,6 +52,17 @@ public sealed class TransportLegTests
         Assert.Contains("裝載率必須大於 0 且不超過 1。", (await Save(Transport(leg with { Sequence = 3, LoadFactor = 2m }))).Details!);
         Assert.False((await Save(Transport(leg with { Sequence = TransportLeg.MaxSequence + 1 }))).Succeeded);
         Assert.Contains("只有運輸活動可以設定運輸路段", (await Save(Transport(leg with { Sequence = 3 }, kind: ActivityDataKind.Material))).Message);
+        await using (var db = Db(fixture.OrganizationId))
+        {
+            // One batch: duplicates against saved legs and against earlier inputs are both found; a rejected input claims no leg.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var results = await new ActivityDataService(db, new Authorizer(true), new Scope(fixture.OrganizationId), null!).SaveManyAsync(Context(),
+                [Transport(leg), Transport(leg with { Sequence = 7 }) with { DataQuality = null }, Transport(leg with { Sequence = 7 }), Transport(leg with { Sequence = 7 })], default);
+            Assert.Equal([false, false, true, false], results.Select(item => item.Succeeded));
+            Assert.Contains("已有第 1 段", results[0].Message);
+            Assert.Contains("已有第 7 段", results[3].Message);
+            Assert.Equal(3, await db.ActivityData.CountAsync());
+        }
         Assert.True((await Save(Transport(new TransportLeg("", 0, "", "", TransportMode.Road, null, null, "", null, null, false, null, null)))).Succeeded);
 
         await using var verify = Db(fixture.OrganizationId);

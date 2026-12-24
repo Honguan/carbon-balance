@@ -45,10 +45,15 @@
 
 執行期量測：`WorkspaceQueryTelemetry`（EF Core command interceptor 加上 `/Workspace` 請求中介層）對每個 Workspace 請求記錄資料庫命令數 `carbon.workspace.db.queries` 與累計耗時 `carbon.workspace.db.duration`（ms），以 `section` 與 HTTP method 標記，經 OpenTelemetry meter `CarbonFootprint.Workspace` 匯出，並寫入 Debug log，可與上述預算比對。
 
-索引檢視：活動、計算、證據與階段宣告的專案外鍵皆已有索引，目前資料量下查詢走 index scan，不需新增 migration。係數以名稱排序分頁在 10,000 筆時約 20 ms；規模再大一個量級時再評估 `(organization_id, name, version_number)` 索引。
+索引檢視：活動、計算、證據與階段宣告的專案外鍵皆已有索引，目前資料量下查詢走 index scan，不需新增 migration。稽核事件依資源與 correlation 查詢，使用 `(organization_id, resource_id)` 與 `(organization_id, correlation_id)` 索引。係數以名稱排序分頁在 10,000 筆時約 20 ms；規模再大一個量級時再評估 `(organization_id, name, version_number)` 索引。
+
+批次匯入：`IActivityData.SaveManyAsync` 與單筆 `SaveAsync` 共用同一套驗證與稽核。`ActivityImportService` 在單一交易內每 100 列存檔一次並清空 change tracker；專案、階段、係數、單位與運輸路段每批只讀一次，批次之間重新讀取。`tests/Integration/ActivityImportServiceTests` 以 10,000 列（單次上限）驗證可在 90 秒 multipart 期限內完成。
+
+其他唯讀頁面：`ChangeImpactQuery` 可限定單一盤查版本，專案總覽只讀該版本的資料。計算與稽核匯出頁每頁 20 筆、由新到舊，只驗證該頁計算快照。
 
 ## 限制
 
 - 專案挑選器一次最多列 100 筆符合的專案（另加目前專案），只能依產品名稱搜尋，沒有分頁。
 - 生命週期頁的係數下拉一次最多列 1000 筆符合的已發布係數（另加更正中活動的係數），沒有分頁；需以搜尋縮小範圍。
 - 計算明細畫面最多 200 筆，完整明細請匯出 Excel。
+- 計算與稽核匯出頁的快照無法驗證提示只涵蓋目前這一頁。

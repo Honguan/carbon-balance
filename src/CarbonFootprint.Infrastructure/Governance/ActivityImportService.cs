@@ -15,6 +15,9 @@ public sealed class ActivityImportService(
 {
     private const int StoredErrorLimit = 1000;
 
+    // Rows saved and tracked together; reference data is re-read for each batch.
+    private const int SaveBatchSize = 100;
+
     public async Task<ActivityImportOutcome> ImportAsync(
         OperationContext context, Guid projectVersionId, byte[] content, string fileName, bool commit, CancellationToken cancellationToken)
     {
@@ -50,15 +53,18 @@ public sealed class ActivityImportService(
         {
             // All rows share one transaction with interactive validation; nothing survives a dry run or any rejected row.
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            foreach (var row in rows)
+            foreach (var chunk in rows.Chunk(SaveBatchSize))
             {
-                var result = await activities.SaveAsync(context, row.Input, null, cancellationToken);
-                if (result.Succeeded) accepted++;
-                else errors.Add(new(row.Row, null, "IMP-ROW-REJECTED", result.Message ?? string.Join("；", result.Details ?? [])));
+                var results = await activities.SaveManyAsync(context, [.. chunk.Select(row => row.Input)], cancellationToken);
+                foreach (var (row, result) in chunk.Zip(results))
+                {
+                    if (result.Succeeded) accepted++;
+                    else errors.Add(new(row.Row, null, "IMP-ROW-REJECTED", result.Message ?? string.Join("；", result.Details ?? [])));
+                }
+                db.ChangeTracker.Clear();
             }
             if (commit && errors.Count == 0) await transaction.CommitAsync(cancellationToken);
             else await transaction.RollbackAsync(cancellationToken);
-            db.ChangeTracker.Clear();
         }
 
         var committed = commit && errors.Count == 0 && accepted > 0;

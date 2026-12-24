@@ -214,6 +214,8 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
             await db.SaveChangesAsync();
         }
 
+        // Unique per organization: a published global factor with the same source hash hides these.
+        var sourceSha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(organizationId.ToByteArray()));
         var factorIds = new List<Guid>();
         for (var batch = 0; batch < FactorCount; batch += 1000)
         {
@@ -224,7 +226,7 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
                 var id = Guid.NewGuid();
                 factorIds.Add(id);
                 db.EmissionFactorVersions.Add(Factor(id, organizationId, Guid.NewGuid(),
-                    index == 4321 ? "Needle_% factor" : $"Factor {index:D5}", new string('a', 64)));
+                    index == 4321 ? "Needle_% factor" : $"Factor {index:D5}", sourceSha256));
             }
             await db.SaveChangesAsync();
         }

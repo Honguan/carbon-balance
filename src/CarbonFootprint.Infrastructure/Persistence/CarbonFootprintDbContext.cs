@@ -548,6 +548,8 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.Property(item => item.MetadataJson).HasColumnType("jsonb");
             entity.Property(item => item.CorrelationId).HasMaxLength(100);
             entity.HasIndex(item => new { item.OrganizationId, item.Timestamp });
+            entity.HasIndex(item => new { item.OrganizationId, item.ResourceId });
+            entity.HasIndex(item => new { item.OrganizationId, item.CorrelationId });
         });
     }
 

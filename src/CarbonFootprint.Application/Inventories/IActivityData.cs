@@ -71,6 +71,10 @@ public interface IActivityData
 {
     Task<OperationResult> SaveAsync(OperationContext context, ActivityInput input, Guid? supersedesActivityId, CancellationToken cancellationToken);
 
+    /// <summary>Adds a batch of new activities under the same rules as <see cref="SaveAsync"/>, reading shared reference data once per call.
+    /// Returns one result per input in order; accepted inputs are saved together.</summary>
+    Task<IReadOnlyList<OperationResult>> SaveManyAsync(OperationContext context, IReadOnlyList<ActivityInput> inputs, CancellationToken cancellationToken);
+
     Task<OperationResult> RetireAsync(OperationContext context, Guid activityId, CancellationToken cancellationToken);
 
     Task<OperationResult> AttachEvidenceAsync(OperationContext context, Guid activityId, EvidenceUpload upload, CancellationToken cancellationToken);
