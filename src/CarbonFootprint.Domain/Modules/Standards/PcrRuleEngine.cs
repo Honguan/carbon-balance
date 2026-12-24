@@ -153,13 +153,9 @@ public static class PcrRuleEngine
                 "分配方法不在 PCR 允許清單內。"));
         }
 
-        if (ruleSet.CutoffThresholdPercent > 0m && string.IsNullOrWhiteSpace(project.Exclusions))
+        if (ValidateExclusions(ruleSet.CutoffThresholdPercent, project.Exclusions, projectKey) is { } exclusionsViolation)
         {
-            violations.Add(new(
-                "PCR-CUTOFF-DISCLOSURE",
-                "InventoryProjectVersion",
-                projectKey,
-                "PCR 設有截斷門檻，盤查必須明確記錄排除項目或聲明無排除。"));
+            violations.Add(exclusionsViolation);
         }
 
         foreach (var stageRule in ruleSet.StageRules.OrderBy(item => item.Stage))
@@ -228,6 +224,13 @@ public static class PcrRuleEngine
 
         return violations;
     }
+
+    /// <summary>The exclusions disclosure rule, usable without the rest of the project context.</summary>
+    public static PcrRuleViolation? ValidateExclusions(decimal cutoffThresholdPercent, string exclusions, string projectKey) =>
+        cutoffThresholdPercent > 0m && string.IsNullOrWhiteSpace(exclusions)
+            ? new("PCR-CUTOFF-DISCLOSURE", "InventoryProjectVersion", projectKey,
+                "PCR 設有截斷門檻，盤查必須明確記錄排除項目或聲明無排除。")
+            : null;
 
     private static bool MatchesPatterns(string value, string patterns)
     {

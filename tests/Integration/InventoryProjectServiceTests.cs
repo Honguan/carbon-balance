@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using System.Text.Json;
 using CarbonFootprint.Application.Inventories;
 using CarbonFootprint.Application.Operations;
+using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Organizations;
 using CarbonFootprint.Infrastructure.Governance;
@@ -73,6 +75,120 @@ public sealed class InventoryProjectServiceTests
         Assert.Equal(OperationStatus.BadRequest, result.Status);
     }
 
+    [Theory]
+    [InlineData("Draft")]
+    [InlineData("ChangesRequested")]
+    public async Task Declarations_AreUpdatedAndAudited(string status)
+    {
+        var fixture = await SeedAsync(status);
+        await using var db = Db(fixture.OrganizationId);
+
+        var result = await Service(db, fixture, allowed: true).UpdateDeclarationsAsync(
+            Context(), fixture.ProjectId, " none ", "grid mix", null, ProjectVersion(fixture), default);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(fixture.ProjectId, result.ProjectVersionId);
+        await using var verify = Db(fixture.OrganizationId);
+        var project = await verify.InventoryProjectVersions.AsNoTracking().SingleAsync();
+        Assert.Equal(("none", "grid mix", ""), (project.Exclusions, project.Assumptions, project.EstimationReason));
+        var audit = await verify.AuditEvents.AsNoTracking().SingleAsync();
+        Assert.Equal(("inventory.declarations.changed", "InventoryProjectVersion", fixture.ProjectId),
+            (audit.Action, audit.ResourceType, audit.ResourceId));
+        Assert.NotEqual(audit.BeforeHash, audit.AfterHash);
+        using var metadata = JsonDocument.Parse(audit.MetadataJson);
+        var change = metadata.RootElement.GetProperty("safeChanges").GetProperty("Assumptions");
+        Assert.Equal(("", "grid mix"), (change.GetProperty("before").GetString(), change.GetProperty("after").GetString()));
+    }
+
+    [Fact]
+    public async Task Declarations_RejectionsChangeNothing()
+    {
+        var fixture = await SeedAsync("Draft", cutoffThresholdPercent: 1m);
+        var other = await SeedAsync("Draft");
+        await using var db = Db(fixture.OrganizationId);
+        var service = Service(db, fixture, allowed: true);
+        var version = ProjectVersion(fixture);
+
+        Assert.Equal(OperationStatus.Forbidden, (await Service(db, fixture, allowed: false)
+            .UpdateDeclarationsAsync(Context(), fixture.ProjectId, "none", null, null, version, default)).Status);
+        Assert.Equal(OperationStatus.NotFound,
+            (await service.UpdateDeclarationsAsync(Context(), other.ProjectId, "none", null, null, ProjectVersion(other), default)).Status);
+        var cutoff = await service.UpdateDeclarationsAsync(Context(), fixture.ProjectId, " ", null, null, version, default);
+        Assert.StartsWith("PCR-CUTOFF-DISCLOSURE", cutoff.Message);
+        var tooLong = await service.UpdateDeclarationsAsync(Context(), fixture.ProjectId, "none", new string('a', 4001), null, version, default);
+        Assert.Equal(OperationStatus.Invalid, tooLong.Status);
+        Assert.Equal(OperationStatus.Conflict,
+            (await service.UpdateDeclarationsAsync(Context(), fixture.ProjectId, "none", null, null, version + 1, default)).Status);
+
+        await using var verify = Db(fixture.OrganizationId);
+        Assert.Equal(string.Empty, (await verify.InventoryProjectVersions.AsNoTracking().SingleAsync()).Exclusions);
+        Assert.Equal("concurrency.rejected", (await verify.AuditEvents.AsNoTracking().SingleAsync()).Action);
+        await using var untouched = Db(other.OrganizationId);
+        Assert.Equal(string.Empty, (await untouched.InventoryProjectVersions.AsNoTracking().SingleAsync()).Exclusions);
+    }
+
+    [Theory]
+    [InlineData("Submitted")]
+    [InlineData("Approved")]
+    public async Task Declarations_AreLockedOutsideEditableStates(string status)
+    {
+        var fixture = await SeedAsync(status);
+        await using var db = Db(fixture.OrganizationId);
+
+        var result = await Service(db, fixture, allowed: true)
+            .UpdateDeclarationsAsync(Context(), fixture.ProjectId, "none", null, null, ProjectVersion(fixture), default);
+
+        Assert.Equal(OperationStatus.BadRequest, result.Status);
+        await using var verify = Db(fixture.OrganizationId);
+        Assert.Equal(string.Empty, (await verify.InventoryProjectVersions.AsNoTracking().SingleAsync()).Exclusions);
+        Assert.False(await verify.AuditEvents.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Declarations_MakeTheExistingCalculationStaleWithoutChangingIt()
+    {
+        var fixture = await SeedAsync("Draft", withActivityOnManufacturing: true);
+        string manifest;
+        await using (var seed = Db(fixture.OrganizationId))
+        {
+            var (json, sha256) = CanonicalManifest.Create(
+                await new InventorySnapshotReader(seed).ReadAsync(fixture.ProjectId, default),
+                CalculationBuildProvenance.Create("declaration-test", new string('c', 40)));
+            manifest = json;
+            seed.CalculationRuns.Add(new CalculationRunRecord
+            {
+                Id = Guid.NewGuid(),
+                OrganizationId = fixture.OrganizationId,
+                ProjectVersionId = fixture.ProjectId,
+                CanonicalInputManifest = json,
+                InputSha256 = sha256,
+                EngineBuild = "fixture",
+                RuleSetVersion = "fixture",
+                UnitCatalogueVersion = "fixture",
+                GwpVersion = "fixture",
+                PcrVersion = "none",
+                DataQualitySummaryJson = "{}",
+                CreatedAt = DateTimeOffset.UtcNow
+            });
+            await seed.SaveChangesAsync();
+        }
+        async Task<bool> IsStaleAsync()
+        {
+            await using var read = Db(fixture.OrganizationId);
+            var assessment = await InventoryServices.Readiness(read).AssessAsync(fixture.ProjectId, [], default);
+            return assessment.Report.Findings.Any(item => item.Code == "RDY-CALC-STALE");
+        }
+        Assert.False(await IsStaleAsync());
+
+        await using var db = Db(fixture.OrganizationId);
+        Assert.True((await Service(db, fixture, allowed: true).UpdateDeclarationsAsync(
+            Context(), fixture.ProjectId, null, "grid mix", null, ProjectVersion(fixture), default)).Succeeded);
+
+        Assert.True(await IsStaleAsync());
+        await using var verify = Db(fixture.OrganizationId);
+        Assert.Equal(manifest, (await verify.CalculationRuns.AsNoTracking().SingleAsync()).CanonicalInputManifest);
+    }
+
     [Fact]
     public async Task Export_RequiresPermissionAndAnExistingRun()
     {
@@ -99,10 +215,17 @@ public sealed class InventoryProjectServiceTests
         return db.LifecycleStageDeclarations.AsNoTracking().Single(item => item.Id == declarationId).RowVersion;
     }
 
+    private static uint ProjectVersion(Fixture fixture)
+    {
+        using var db = Db(fixture.OrganizationId);
+        return db.InventoryProjectVersions.AsNoTracking().Single(item => item.Id == fixture.ProjectId).RowVersion;
+    }
+
     private static OperationContext Context() =>
         new(new ClaimsPrincipal(new ClaimsIdentity()), Guid.NewGuid(), "inv-" + Guid.NewGuid().ToString("N"), null);
 
-    private static async Task<Fixture> SeedAsync(string status, bool withActivityOnManufacturing = false)
+    private static async Task<Fixture> SeedAsync(
+        string status, bool withActivityOnManufacturing = false, decimal cutoffThresholdPercent = 0m)
     {
         var organizationId = Guid.NewGuid();
         var productId = Guid.NewGuid();
@@ -129,6 +252,7 @@ public sealed class InventoryProjectServiceTests
             RegistrationNumber = $"PCR-{pcrId:N}",
             VersionNumber = 1,
             Title = "Inventory PCR",
+            CutoffThresholdPercent = cutoffThresholdPercent,
             PublicationStatus = "Draft",
             SourceReference = "https://example.test/pcr"
         });

@@ -89,6 +89,7 @@ public static class InventoryWorkflow
     /// <summary>Audit actions that make their actor an author of the version, and so not independent of it.</summary>
     public static bool IsAuthoringAction(string action) =>
         action is "inventory.version.created" or "inventory.submitted" or "calculation.run.created"
+            or "inventory.declarations.changed"
             or "evidence.uploaded" or "evidence.linked" or "evidence.unlinked" or "evidence.version.created"
         || action.StartsWith("inventory.stage.", StringComparison.Ordinal)
         || action.StartsWith("activity.", StringComparison.Ordinal);
