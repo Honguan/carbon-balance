@@ -48,6 +48,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
     public DbSet<SystemAuditEventRecord> SystemAuditEvents => Set<SystemAuditEventRecord>();
     public DbSet<AllocationPoolRecord> AllocationPools => Set<AllocationPoolRecord>();
     public DbSet<AllocationPoolShareRecord> AllocationPoolShares => Set<AllocationPoolShareRecord>();
+    public DbSet<TransportRouteTemplateRecord> TransportRouteTemplates => Set<TransportRouteTemplateRecord>();
     public DbSet<ActivityImportBatchRecord> ActivityImportBatches => Set<ActivityImportBatchRecord>();
     public DbSet<LegacyImportBatchRecord> LegacyImportBatches => Set<LegacyImportBatchRecord>();
     public DbSet<LegacyStagingRowRecord> LegacyStagingRows => Set<LegacyStagingRowRecord>();
@@ -334,6 +335,15 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.HasIndex(item => new { item.AllocationPoolId, item.ProductVersionId }).IsUnique();
             entity.HasOne<AllocationPoolRecord>().WithMany().HasForeignKey(item => item.AllocationPoolId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<ProductVersionRecord>().WithMany().HasForeignKey(item => item.ProductVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<TransportRouteTemplateRecord>(entity =>
+        {
+            entity.ToTable("transport_route_templates");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Name).HasMaxLength(200);
+            entity.Property(item => item.LegsJson).HasColumnType("jsonb");
+            entity.HasIndex(item => item.OrganizationId);
+            entity.HasOne<OrganizationRecord>().WithMany().HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<ActivityImportBatchRecord>(entity =>
         {
@@ -637,6 +647,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
         builder.Entity<InventoryVerificationSampleRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<AllocationPoolRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<AllocationPoolShareRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
+        builder.Entity<TransportRouteTemplateRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<ActivityImportBatchRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<CalculationRunRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<CalculationLineRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);

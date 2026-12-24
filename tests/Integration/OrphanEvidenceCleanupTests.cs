@@ -19,7 +19,7 @@ public sealed class OrphanEvidenceCleanupTests
     private static readonly string[] NotStorageKeys =
     [
         "app.activity_data_versions.formula_inputs_json", "app.activity_data_versions.quality_assessment_json",
-        "app.activity_data_versions.transport_leg_json", "app.activity_import_batches.errors_json",
+        "app.activity_data_versions.transport_leg_json", "app.transport_route_templates.legs_json", "app.activity_import_batches.errors_json",
         "app.audit_events.metadata_json", "app.calculation_line_items.formula_inputs_json",
         "app.calculation_runs.data_quality_summary_json", "app.emission_factor_versions.source_record_key",
         "app.evidence_document_versions.storage_status", "identity.system_audit_events.metadata_json",

@@ -3,6 +3,7 @@ using System.Text.Json;
 using CarbonFootprint.Application.Imports;
 using CarbonFootprint.Application.Operations;
 using CarbonFootprint.Domain.Modules.Organizations;
+using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Identity;
 using CarbonFootprint.Infrastructure.Persistence;
 using CarbonFootprint.Web.Security;
