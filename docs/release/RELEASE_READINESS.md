@@ -6,7 +6,7 @@
 
 2026-12-24（Asia/Taipei）：**開發中，工程預發布準備中**。使用者確認尚無 PCR／公式／GWP／獨立 Golden Cases 的領域簽核及人工 UAT，要求先完成工程修正與預發布。不得標示正式發布、production-ready、verifier-ready 或認證就緒。
 
-本次盤點基準為主線 `fe84972`（含 PR #81、#82、#83；[主線 CI](https://github.com/Honguan/carbon-balance/actions/runs/50285091770) 5/5）。#48 與 #57 的後續變更仍在本機分支，尚未合併；預發布目標 SHA 為合併此文件後的主線，tag／image digest 於建立 prerelease 時記錄。下表是有日期的盤點，不是動態 GitHub 狀態；候選版本變更後必須重新核對。
+本次盤點基準為主線 `fe84972`（含 PR #81、#82、#83；[主線 CI](https://github.com/Honguan/carbon-balance/actions/runs/50285091770) 5/5）。其後的變更在 [PR #84](https://github.com/Honguan/carbon-balance/pull/84)（#48、#57）與 [PR #85](https://github.com/Honguan/carbon-balance/pull/85)（盤查聲明編輯、搜尋、維運命令），合併狀態以 GitHub 為準；預發布目標 SHA 為合併此文件後的主線，tag／image digest 於建立 prerelease 時記錄。下表是有日期的盤點，不是動態 GitHub 狀態；候選版本變更後必須重新核對。
 
 | 成熟度 | 必須具備的證據 | 可用聲明 |
 |---|---|---|
@@ -40,16 +40,16 @@ OPEN 表示尚未以主線驗收證據證明完成；CLOSED 表示 GitHub 已關
 | [#45](https://github.com/Honguan/carbon-balance/issues/45) | password／session／throttling | CLOSED；候選須 recovery／session／限流負向案例 |
 | [#46](https://github.com/Honguan/carbon-balance/issues/46) | hardened deployment | CLOSED；範例與 CI 不是正式環境部署證據 |
 | [#47](https://github.com/Honguan/carbon-balance/issues/47) | SMTP egress／TLS | CLOSED；[PR #74](https://github.com/Honguan/carbon-balance/pull/74) 已合併 `5fa38e7`，[主線 CI](https://github.com/Honguan/carbon-balance/actions/runs/37120615999) 5/5；正式 relay 與平台防火牆仍須實際環境驗證 |
-| [#48](https://github.com/Honguan/carbon-balance/issues/48) | feature application boundaries | OPEN；應用操作已在主線。Workspace 依功能拆成七個頁面與架構測試已於本機分支完成，待合併，見 [ADR 0011](../adr/0011-workspace-boundaries-and-scoped-queries.md) |
+| [#48](https://github.com/Honguan/carbon-balance/issues/48) | feature application boundaries | OPEN；應用操作已在主線。Workspace 依功能拆成七個頁面與架構測試見 [PR #84](https://github.com/Honguan/carbon-balance/pull/84)，見 [ADR 0011](../adr/0011-workspace-boundaries-and-scoped-queries.md) |
 | [#49](https://github.com/Honguan/carbon-balance/issues/49) | 限範圍／分頁查詢 | OPEN；[PR #82](https://github.com/Honguan/carbon-balance/pull/82) 已合併 `6aa8837`：分區載入、分頁上限、查詢遙測，以及 120 專案／10,080 筆活動／10,000 筆係數的查詢數與延遲測試。待維護者核對驗收後關閉 |
-| [#50](https://github.com/Honguan/carbon-balance/issues/50) | freshness／核准前驗證 | CLOSED；[實測](../IMPLEMENTATION_STATUS.md)與候選快照／治理拒絕案例 |
+| [#50](https://github.com/Honguan/carbon-balance/issues/50) | freshness／核准前驗證 | CLOSED；[實測](../history/VERIFICATION_LOG.md)與候選快照／治理拒絕案例 |
 | [#51](https://github.com/Honguan/carbon-balance/issues/51) | migration／同步分離 | CLOSED；[PR #72](https://github.com/Honguan/carbon-balance/pull/72) 已合併 `fadf3b8`，[主線 CI](https://github.com/Honguan/carbon-balance/actions/runs/37119150558) 5/5 |
 | [#52](https://github.com/Honguan/carbon-balance/issues/52) | immutable build provenance | CLOSED；候選 binary／image／manifest SHA 必須等於 checkout SHA |
-| [#53](https://github.com/Honguan/carbon-balance/issues/53) | CSV formula injection | CLOSED；[實測](../IMPLEMENTATION_STATUS.md)與候選匯出回歸 |
+| [#53](https://github.com/Honguan/carbon-balance/issues/53) | CSV formula injection | CLOSED；[實測](../history/VERIFICATION_LOG.md)與候選匯出回歸 |
 | [#54](https://github.com/Honguan/carbon-balance/issues/54) | transactional audit | CLOSED；[PR #77](https://github.com/Honguan/carbon-balance/pull/77) 已合併 `fbde4f3`，PR CI 5/5；空庫／升級／備份還原／降版已於 `4f476f1` 在本機拋棄式環境演練（[紀錄](../runbooks/TRANSACTIONAL_AUDIT.md)），正式等效環境須重跑 |
 | [#55](https://github.com/Honguan/carbon-balance/issues/55) | optimistic concurrency | OPEN；[PR #82](https://github.com/Honguan/carbon-balance/pull/82) 已合併 `6aa8837`：xmin 版本權杖、過期草稿 409 與重新載入提示、真實並行 PostgreSQL 測試、`concurrency.rejected` 稽核。待維護者核對驗收後關閉 |
 | [#56](https://github.com/Honguan/carbon-balance/issues/56) | critical dependency readiness | CLOSED；[PR #75](https://github.com/Honguan/carbon-balance/pull/75) 已合併 `7e2d084`，[主線 CI](https://github.com/Honguan/carbon-balance/actions/runs/37123265290) 5/5；S3／ClamAV 中斷與恢復已實測，資料庫中斷只以替代方式測試，正式等效環境演練仍屬 G-04 |
-| [#57](https://github.com/Honguan/carbon-balance/issues/57) | 獨立 Golden reference suite | OPEN；`golden-suite-v1` 含 16 個計算與 26 個拒絕案例，分配池、運輸鏈與不確定度案例於本機分支新增，待合併；全部為工程手算，仍待獨立領域審查，見[案例說明](../../tests/GoldenCases/README.md) |
+| [#57](https://github.com/Honguan/carbon-balance/issues/57) | 獨立 Golden reference suite | OPEN；`golden-suite-v1` 含 16 個計算與 26 個拒絕案例，分配池、運輸鏈與不確定度案例見 [PR #84](https://github.com/Honguan/carbon-balance/pull/84)；全部為工程手算，仍待獨立領域審查，見[案例說明](../../tests/GoldenCases/README.md) |
 | [#58](https://github.com/Honguan/carbon-balance/issues/58) | 最小 S3 權限／串流上傳 | CLOSED；[PR #78](https://github.com/Honguan/carbon-balance/pull/78) 已合併 `d7f7908`，PR CI 5/5；權限矩陣在 SeaweedFS `dev` 快照以本機驗證。多並行最大檔案的 HTTP 負載已於本機單機環境量測，孤立物件由操作人員命令 `--clean-orphan-evidence` 清理（[手冊](../runbooks/OBJECT_STORAGE_PROVISIONING.md)）；完整 compose 實跑仍須於候選版本補齊 |
 | [#59](https://github.com/Honguan/carbon-balance/issues/59) | 本發布治理修正 | CLOSED；[PR #73](https://github.com/Honguan/carbon-balance/pull/73) 已合併 `9d7fc66`，[主線 CI](https://github.com/Honguan/carbon-balance/actions/runs/37120615999) 5/5 |
 | [#60](https://github.com/Honguan/carbon-balance/issues/60) | 版本化 inventory bulk import | CLOSED（已實作，[PR #83](https://github.com/Honguan/carbon-balance/pull/83) 已合併 `fe84972`）：`activity-import-v1` CSV／XLSX 範本、預檢不寫入、逐列欄位錯誤代碼與錯誤報告、同檔防重、整批交易（任一列失敗全不寫入）、批次與檔案 SHA-256 稽核；與手動輸入共用驗證，1,500 列整合測試 |

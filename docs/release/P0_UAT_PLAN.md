@@ -17,7 +17,7 @@
 - 使用與正式環境隔離的 UAT 資料庫、物件儲存、郵件與 ClamAV。
 - 使用非正式憑證及非客戶資料，不匯入授權未確認的係數。
 - 記錄 Release commit SHA、容器 image digest、migration 版本與測試日期。
-- 最新 CI 與 `docs/release/P0_RC_EVIDENCE.md` 所列工程閘門均通過。
+- 最新 CI 與 [RELEASE_READINESS](RELEASE_READINESS.md) 所列工程閘門均通過。
 - DEC-003 的舊憑證撤銷證據若尚未取得，不得核准正式發布。
 
 ## 必測情境

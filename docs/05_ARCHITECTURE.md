@@ -1,6 +1,6 @@
 # 技術架構與資料流
 
-更新：2026-09-07。依據[產品需求](04_PRODUCT_REQUIREMENTS.md)及 [ADR-0007](adr/0007-lifecycle-workflow-and-snapshot-boundary.md)。沿用 ADR-0002 的 C#／ASP.NET Core 10、PostgreSQL 18 與模組化單體，不重建技術棧。
+更新：2026-12-24。依據[產品需求](04_PRODUCT_REQUIREMENTS.md)及 [ADR-0007](adr/0007-lifecycle-workflow-and-snapshot-boundary.md)。沿用 ADR-0002 的 C#／ASP.NET Core 10、PostgreSQL 18 與模組化單體，不重建技術棧。
 
 ## 設計主軸
 
@@ -19,7 +19,7 @@ flowchart LR
     Infra --> Files[物件儲存、附件掃描、郵件]
 ```
 
-`Web → Infrastructure` 是現有相依，包含啟動組裝與尚未遷出的工作區資料操作。這不是所有模組都已完成隔離的宣告。Domain 不依賴 Web、Application、EF Core 或外部資源；Application 不依賴 Web 或 Infrastructure。
+`Web → Infrastructure` 是現有相依，包含啟動組裝、唯讀頁面查詢，以及建立組織與官方係數同步；其餘寫入操作經由 Application 契約，見 [ADR 0011](adr/0011-workspace-boundaries-and-scoped-queries.md)。Domain 不依賴 Web、Application、EF Core 或外部資源；Application 不依賴 Web 或 Infrastructure。
 
 ## 實際責任與位置
 
@@ -50,25 +50,25 @@ flowchart LR
   → 不可變 run、明細、階段摘要、警告及稽核
 ```
 
-這次將原本 `WorkspaceModel.BuildSnapshotAsync` 的資料查詢與映射移至 reader，三個使用情境共同走此邊界；不把 EF record 暴露給 Application，也不複製單位版本選擇規則。
+計算、送審與有效性檢查共同走此邊界；不把 EF record 暴露給 Application，也不複製單位版本選擇規則。
 
-此調整保留現有交易與併發行為，沒有額外宣稱多次資料查詢具有新的交易快照保證。PCR 驗證、最新 run 選取與工作流編排仍有部分在 Web；後續調整需以完整用例為單位，不能只搬檔後宣稱全面完成模組隔離。
+多次資料查詢不具交易快照保證；可變草稿的並行控制依 [ADR 0010](adr/0010-optimistic-concurrency-xmin.md)。
 
 ## 資料模型與待補語意
 
 持久化實體對照見[資料模型](data-model/README.md)。目前 `ActivityDataRecord` 可保存階段、活動種類、原始／標準值、分配比例與情境文字，但以下需求不可只靠新增文字欄位宣告完成：
 
 - BOM 的結構、相同材料彙整與供應來源關係。
-- 全廠數據的期間、產量、分配分子／分母及每宣告單位正規化。
+- 全廠數據的產量及每宣告單位正規化（分配基準與比例已由分配池保存）。
 - 可重用使用模式、情境變數的時間單位與版本。
 - 廢棄處理方式的占比基礎、完整性與互斥情境。
 
 原始滑鼠表的三家焚化廠是替代估算，並非三筆實際處理流向。後續情境模型須區分這兩類，防止重複計量；分配基礎及係數代表性的公開方法依據見[官方來源核對](architecture/LEGACY_PURPOSE_ANALYSIS.md)。
 
-這些是依原始目的確認的後續模型切片，須由案例與領域規則決定欄位及公式；本次不建立空資料表、不改 schema、不改歷史 manifest。
+這些是依原始目的確認的後續模型切片，須由案例與領域規則決定欄位及公式，不預先建立空資料表。
 
 ## 部署與驗證
 
-沿用一個 Web 應用搭配 PostgreSQL、S3 相容物件儲存、ClamAV 與郵件服務；本機組態使用 MinIO／Mailpit，migration 為現有一次性工作。具體設定以根目錄 Compose 及 runbooks 為準。本次不啟用新的排程、地圖付費 API 或正式部署。
+沿用一個 Web 應用搭配 PostgreSQL、S3 相容物件儲存、ClamAV 與郵件服務；本機組態使用 SeaweedFS／Mailpit，migration 與係數同步為獨立的一次性工作。具體設定以根目錄 Compose 及 runbooks 為準。過期標示與孤立物件清理是操作人員命令，沒有內建排程。
 
-依專案規則執行 restore、Release build、全套 tests 及格式檢查；快照 reader 檢查組織隔離與映射一致性，Architecture tests 檢查 Domain／Application 依賴方向。沒有 schema／公式變更時不新增 migration 或重新定義 Golden 答案。測試結果見[實作狀態](IMPLEMENTATION_STATUS.md)，既有 RC 紀錄不代替本次驗證。
+依專案規則執行 restore、Release build、全套 tests 及格式檢查；快照 reader 檢查組織隔離與映射一致性，Architecture tests 檢查 Domain／Application 依賴方向。沒有 schema／公式變更時不新增 migration 或重新定義 Golden 答案。完成度見[實作狀態](IMPLEMENTATION_STATUS.md)，歷史驗證紀錄不代替目前版本的驗證。
