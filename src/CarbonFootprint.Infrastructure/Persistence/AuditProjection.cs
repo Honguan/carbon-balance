@@ -21,9 +21,10 @@ public static class AuditProjection
         [typeof(LifecycleStageDeclarationRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "LifecycleStage", "IsApplicable", "Reason"],
         [typeof(EmissionFactorVersionRecord)] = ["Id", "OrganizationId", "FactorId", "VersionNumber", "Name", "Value", "NumeratorUnitCode", "DenominatorUnitCode", "Geography", "ValidFrom", "ValidTo", "PublicationStatus", "SourceDatasetVersion", "LicenseCode", "SourceType", "DatasetName", "ReviewStatus", "ReviewedBy", "ReviewedAt", "PublishedAt", "WithdrawnAt", "SupersedesVersionId", "SourceRecordKey"],
         [typeof(OrganizationFactorSettingRecord)] = ["Id", "OrganizationId", "FactorId", "Hidden", "Alias", "AllowedActivityKinds", "OverrideFactorId", "UpdatedAt"],
-        [typeof(ActivityDataRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "LifecycleStage", "Name", "ActivityKind", "EquipmentCategory", "DataSourceType", "CollectionMethod", "RawValue", "RawUnitCode", "CanonicalValue", "CanonicalUnitCode", "ConversionRuleVersion", "AmountFormulaId", "PeriodStart", "PeriodEnd", "FactorVersionId", "AllocationFactor", "AllocationPoolId", "TransportLegJson", "QualityAssessmentJson", "IsEstimated", "DataQuality", "RetiredAt"],
+        [typeof(ActivityDataRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "LifecycleStage", "Name", "ActivityKind", "EquipmentCategory", "DataSourceType", "CollectionMethod", "RawValue", "RawUnitCode", "CanonicalValue", "CanonicalUnitCode", "ConversionRuleVersion", "AmountFormulaId", "ManagedFormulaId", "PeriodStart", "PeriodEnd", "FactorVersionId", "AllocationFactor", "AllocationPoolId", "TransportLegJson", "QualityAssessmentJson", "IsEstimated", "DataQuality", "RetiredAt"],
         [typeof(AllocationPoolRecord)] = ["Id", "OrganizationId", "PoolKey", "VersionNumber", "FacilityId", "Name", "ProcessDescription", "PeriodStart", "PeriodEnd", "Method", "BasisUnitCode", "Currency", "ValuationPeriod", "EvidenceReference", "CalculationBasis", "TotalBasis", "Status", "CreatedBy", "CreatedAt", "ApprovedBy", "ApprovedAt"],
         [typeof(AllocationPoolShareRecord)] = ["Id", "OrganizationId", "AllocationPoolId", "ProductVersionId", "BasisValue", "Share"],
+        [typeof(ManagedFormulaRecord)] = ["Id", "OrganizationId", "FormulaKey", "VersionNumber", "Name", "ActivityKind", "Expression", "InputsJson", "OutputUnitCode", "Basis", "TestCasesJson", "Status", "CreatedBy", "CreatedAt", "ReviewedBy", "ReviewedAt", "WithdrawnBy", "WithdrawnAt"],
         [typeof(TransportRouteTemplateRecord)] = ["Id", "OrganizationId", "Name", "CreatedBy", "CreatedAt", "RetiredAt"],
         [typeof(ActivityImportBatchRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "TemplateVersion", "SourceFileName", "SourceFileSha256", "Mode", "Status", "DataRows", "AcceptedRows", "ErrorCount", "CreatedBy", "CreatedAt"],
         [typeof(InventoryReviewCycleRecord)] = ["Id", "OrganizationId", "InventoryProjectVersionId", "CycleNumber", "SubmittedBy", "SubmittedAt", "ReadinessReportSha256", "CalculationRunId", "InputSha256", "Outcome", "DecidedBy", "DecidedAt"],
@@ -52,6 +53,9 @@ public static class AuditProjection
             var inputs = new Dictionary<string, object?>();
             foreach (var field in new[] { "distanceKm", "weightKg", "lifetime", "frequency", "consumptionPerUse" })
                 if (formula.RootElement.TryGetProperty(field, out var number)) inputs[field] = number.GetDecimal();
+            // Names of a managed formula's inputs are validated identifiers and their values are numbers.
+            if (Value("ManagedFormulaId") is not null)
+                foreach (var input in formula.RootElement.EnumerateObject()) inputs[input.Name] = input.Value.GetDecimal();
             state["FormulaInputs"] = inputs;
             state["EvidenceAttached"] = Value("EvidenceSha256") is not null;
         }

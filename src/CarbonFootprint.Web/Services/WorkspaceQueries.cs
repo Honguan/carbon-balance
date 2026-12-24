@@ -204,6 +204,11 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
             .Select(item => item.LifecycleStage).Distinct().CountAsync(cancellationToken);
 
     /// <summary>Approved allocation pools that include the inventory's product, with that product's share.</summary>
+    /// <summary>The organization's published formulas, for activity entry.</summary>
+    public async Task<IReadOnlyList<ManagedFormula>> ListManagedFormulasAsync(CancellationToken cancellationToken) =>
+        [.. (await db.ManagedFormulas.AsNoTracking().Where(item => item.Status == ManagedFormulaStatus.Published)
+            .OrderBy(item => item.Name).ThenBy(item => item.Id).ToArrayAsync(cancellationToken)).Select(FormulaGovernanceService.ToFormula)];
+
     public async Task<IReadOnlyList<AllocationPoolOption>> ListAllocationPoolsAsync(Guid projectId, CancellationToken cancellationToken)
     {
         var productVersionId = await db.InventoryProjectVersions.AsNoTracking()

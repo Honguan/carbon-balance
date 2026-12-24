@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<IInventoryCalculation, InventoryCalculationService>();
         services.AddScoped<IActivityData, ActivityDataService>();
         services.AddScoped<IAllocationPools, AllocationPoolService>();
+        services.AddScoped<IFormulaGovernance, FormulaGovernanceService>();
         services.AddScoped<ITransportRoutes, TransportRouteService>();
         services.AddScoped<EvidenceRetentionService>();
         services.AddScoped<IEvidenceRetention>(provider => provider.GetRequiredService<EvidenceRetentionService>());

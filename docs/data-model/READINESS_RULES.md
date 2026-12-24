@@ -31,6 +31,7 @@
 | `RDY-FACTOR-STATUS` / `-VALIDITY` / `-UNIT` | Blocking | 係數未發布／未審查／缺適用性、不在有效期、單位與係數分母不符。 |
 | `RDY-ALLOCATION-RANGE` / `-REASON` | Blocking | 分配比例不在 (0,1]、比例小於 1 卻無分配依據。 |
 | `RDY-ALLOCATION-POOL-SUPERSEDED` / `-POOL-MISMATCH` | Blocking | 引用的分配池版本已被取代、活動的分配比例與分配池不一致。 |
+| `RDY-FORMULA-WITHDRAWN` | Blocking | 活動使用的組織公式已撤回或被新版取代。 |
 | `RDY-ESTIMATE-REASON` | Blocking | 估算資料未填理由。 |
 | `RDY-ESTIMATE-RATIO` | RequiredExplanation | 估算活動占比超過 `MaxEstimatedActivityRatio`。 |
 | `RDY-EVIDENCE-MISSING` / `-INTEGRITY` | Blocking | 無佐證，或沒有「掃描 Clean 且 SHA-256 與活動記錄相符」的佐證檔。 |

@@ -56,7 +56,8 @@ public sealed record ActivityDataSnapshot(
     string SourceReference = "",
     AllocationPoolTrace? AllocationPool = null,
     Transport.TransportLeg? TransportLeg = null,
-    Quality.DataQualityAssessment? QualityAssessment = null);
+    Quality.DataQualityAssessment? QualityAssessment = null,
+    Calculations.ManagedFormula? ManagedFormula = null);
 
 /// <summary>Allocation pool share an activity's allocation factor came from; null for a directly entered factor.</summary>
 /// <param name="IsCurrent">False once the pool has been superseded; not part of the canonical manifest.</param>

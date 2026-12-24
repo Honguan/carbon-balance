@@ -17,7 +17,8 @@ public sealed record ImportRow(int Row, ActivityInput Input);
 
 /// <summary>
 /// Activity import template <see cref="Version"/>. Column names are stable; new optional columns may be appended, and a
-/// breaking change gets a new version. Values use invariant culture (decimal point) and enum names for stage and kind.
+/// breaking change gets a new version. Values use invariant culture (decimal point) and enum names for stage and kind;
+/// <c>managed_inputs</c> lists an organization formula's inputs as <c>name=value;name=value</c>.
 /// </summary>
 public static class ActivityImportTemplate
 {
@@ -34,7 +35,7 @@ public static class ActivityImportTemplate
         "stage", "activity_kind", "activity_name", "supplier_or_scenario", "equipment_category", "data_source_type", "data_provider",
         "collection_method", "source_reference", "raw_value", "raw_unit", "canonical_unit", "transport_distance_km", "transport_weight_kg",
         "use_lifetime", "use_frequency", "use_consumption_per_use", "factor_version_id", "allocation_factor", "is_estimated",
-        "estimation_reason", "data_quality"
+        "estimation_reason", "data_quality", "managed_formula_id", "managed_inputs"
     ];
 
     private static readonly string[] Required =
@@ -45,7 +46,7 @@ public static class ActivityImportTemplate
 
     public static string TemplateCsv() =>
         string.Join(',', Columns) + "\n"
-        + "RawMaterial,Material,鋼材,供應商 A,,供應商提供,供應商,發票,INV-2026-001,100,kg,kg,,,,,,00000000-0000-0000-0000-000000000000,1,false,,measured\n";
+        + "RawMaterial,Material,鋼材,供應商 A,,供應商提供,供應商,發票,INV-2026-001,100,kg,kg,,,,,,00000000-0000-0000-0000-000000000000,1,false,,measured,,\n";
 
     /// <summary>Activities as template rows, so existing data can be adjusted in a spreadsheet and imported again.</summary>
     public static string ToCsv(IEnumerable<ActivityInput> activities)
@@ -58,7 +59,8 @@ public static class ActivityImportTemplate
                 item.LifecycleStage, item.ActivityKind, item.ActivityName, item.SupplierOrScenario, item.EquipmentCategory, item.DataSourceType, item.DataProviderType,
                 item.CollectionMethod, item.SourceReference, item.RawValue, item.RawUnitCode, item.CanonicalUnitCode, item.TransportDistanceKm,
                 item.TransportWeightKg, item.UseLifetime, item.UseFrequency, item.UseConsumptionPerUse, item.FactorVersionId,
-                item.AllocationFactor, item.IsEstimated ? "true" : "false", item.EstimationReason, item.DataQuality
+                item.AllocationFactor, item.IsEstimated ? "true" : "false", item.EstimationReason, item.DataQuality,
+                item.ManagedFormulaId, item.ManagedInputs is null ? null : string.Join(';', item.ManagedInputs.Select(input => string.Create(CultureInfo.InvariantCulture, $"{input.Key}={input.Value}")))
             }.Select(value => SpreadsheetCsv.Encode(value, value is decimal ? "0.############################" : null))).Append('\n');
         }
         return builder.ToString();
@@ -121,6 +123,23 @@ public static class ActivityImportTemplate
             var factorId = Guid.Empty;
             if (Get("factor_version_id") is { } factorText && !Guid.TryParse(factorText, out factorId))
                 rowErrors.Add(new(rowNumber, "factor_version_id", "IMP-GUID", "factor_version_id 必須是係數版本識別碼。"));
+            Guid? formulaId = null;
+            if (Get("managed_formula_id") is { } formulaText)
+            {
+                if (Guid.TryParse(formulaText, out var parsedFormula)) formulaId = parsedFormula;
+                else rowErrors.Add(new(rowNumber, "managed_formula_id", "IMP-GUID", "managed_formula_id 必須是組織公式識別碼。"));
+            }
+            Dictionary<string, decimal?>? managedInputs = null;
+            foreach (var pair in Get("managed_inputs")?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [])
+            {
+                var parts = pair.Split('=', StringSplitOptions.TrimEntries);
+                if (parts.Length != 2 || !decimal.TryParse(parts[1], NumberStyles.Number, CultureInfo.InvariantCulture, out var number)
+                    || !(managedInputs ??= []).TryAdd(parts[0], number))
+                {
+                    rowErrors.Add(new(rowNumber, "managed_inputs", "IMP-MANAGED-INPUTS", "managed_inputs 的格式為「代號=數值;代號=數值」，代號不可重複。"));
+                    break;
+                }
+            }
             var estimated = false;
             if (Get("is_estimated") is { } estimatedText && !bool.TryParse(estimatedText, out estimated))
                 rowErrors.Add(new(rowNumber, "is_estimated", "IMP-BOOLEAN", "is_estimated 必須是 true 或 false。"));
@@ -129,7 +148,8 @@ public static class ActivityImportTemplate
                 Get("equipment_category"), null, Get("data_source_type"), null, Get("data_provider"), null, Get("collection_method"), null,
                 Get("source_reference"), Number("raw_value"), Number("transport_distance_km"), Number("transport_weight_kg"),
                 Number("use_lifetime"), Number("use_frequency"), Number("use_consumption_per_use"), Get("raw_unit"), Get("canonical_unit"),
-                factorId, Number("allocation_factor"), estimated, Get("estimation_reason"), Get("data_quality"));
+                factorId, Number("allocation_factor"), estimated, Get("estimation_reason"), Get("data_quality"),
+                ManagedFormulaId: formulaId, ManagedInputs: managedInputs);
             if (rowErrors.Count == 0) rows.Add(new ImportRow(rowNumber, input));
             errors.AddRange(rowErrors);
         }

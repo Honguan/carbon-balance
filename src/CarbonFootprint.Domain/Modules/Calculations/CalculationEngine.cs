@@ -140,7 +140,8 @@ public sealed class CalculationEngine
                 activity.Kind,
                 activity.AmountFormulaId,
                 activity.FormulaInputsJson,
-                activity.RawValue);
+                activity.RawValue,
+                activity.ManagedFormula);
 
             if (activity.OrganizationId != snapshot.OrganizationId)
             {

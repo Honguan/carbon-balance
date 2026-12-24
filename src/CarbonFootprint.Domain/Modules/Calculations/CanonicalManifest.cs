@@ -154,6 +154,27 @@ public static class CanonicalManifest
                     if (quality.FactorUncertainty is { } uf) writer.WriteNumber("factorUncertainty", uf); else writer.WriteNull("factorUncertainty");
                     writer.WriteEndObject();
                 }
+                if (activity.ManagedFormula is { } managed)
+                {
+                    writer.WriteStartObject("managedFormula");
+                    writer.WriteString("id", managed.FormulaId);
+                    writer.WriteNumber("version", managed.VersionNumber);
+                    writer.WriteString("name", managed.Name);
+                    writer.WriteString("expression", managed.Expression);
+                    writer.WriteStartArray("inputs");
+                    foreach (var input in managed.Inputs)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("name", input.Name);
+                        writer.WriteString("label", input.Label);
+                        writer.WriteString("unitCode", input.UnitCode);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                    writer.WriteString("outputUnitCode", managed.OutputUnitCode);
+                    writer.WriteNumber("resultDecimals", Calculations.ManagedFormula.ResultDecimals);
+                    writer.WriteEndObject();
+                }
                 if (activity.AllocationPool is { } pool)
                 {
                     writer.WriteStartObject("allocationPool");

@@ -169,6 +169,30 @@
                                         </select>
                                         <input class="form-control mt-2" id="activity-other-@stageSection.Slug" name="activityNameOther" aria-label="其他活動名稱" placeholder="請輸入其他活動項目" maxlength="300" hidden />
                                     </div>
+                                    @{ var stageFormulas = Model.ManagedFormulas.Where(item => stageSection.Kinds.Contains(item.Kind)).ToArray(); }
+                                    @if (stageFormulas.Length > 0)
+                                    {
+                                        <div class="lifecycle-field" data-managed-choice>
+                                            <label class="form-label" for="managed-@stageSection.Slug">活動量算法</label>
+                                            <select class="form-select" id="managed-@stageSection.Slug" name="managedFormulaId">
+                                                <option value="">內建算法</option>
+                                                @foreach (var formula in stageFormulas)
+                                                {
+                                                    <option value="@formula.Id" data-kind="@formula.Kind" data-output-unit="@formula.OutputUnitCode" data-expression="@formula.Expression">@formula.Name（第 @formula.VersionNumber 版）</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        @foreach (var formula in stageFormulas)
+                                        {
+                                            @foreach (var input in formula.Inputs)
+                                            {
+                                                <div class="lifecycle-field" data-managed-input="@formula.Id" hidden>
+                                                    <label class="form-label" for="managed-@formula.Id-@input.Name">@input.Label@(input.UnitCode == ManagedFormula.DimensionlessUnit ? "" : $"（{input.UnitCode}）")</label>
+                                                    <input class="form-control" type="number" step="any" min="0" id="managed-@formula.Id-@input.Name" name="managedInputs[@input.Name]" disabled />
+                                                </div>
+                                            }
+                                        }
+                                    }
                                     <div class="lifecycle-field" data-direct-input>
                                         <label class="form-label" for="value-@stageSection.Slug">@stageSection.ValueLabel</label>
                                         <input class="form-control" type="number" step="any" min="0" id="value-@stageSection.Slug" name="rawValue" />
@@ -432,6 +456,7 @@
                             </form>
                             <a class="btn btn-sm btn-link" asp-page="/Import" asp-route-projectVersionId="@Model.ProjectVersionId">批次匯入活動（CSV／XLSX）</a>
                             <a class="btn btn-sm btn-link" asp-page="/Allocation">共用資源分配池</a>
+                            <a class="btn btn-sm btn-link" asp-page="/Formulas">組織公式</a>
                             <a class="btn btn-sm btn-link" asp-page="/TransportChains" asp-route-projectVersionId="@Model.ProjectVersionId">多段運輸鏈</a>
                             <a class="btn btn-sm btn-link" asp-page="/Quality" asp-route-projectVersionId="@Model.ProjectVersionId">資料品質與不確定度</a>
 

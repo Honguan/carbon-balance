@@ -49,6 +49,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
     public DbSet<AllocationPoolRecord> AllocationPools => Set<AllocationPoolRecord>();
     public DbSet<AllocationPoolShareRecord> AllocationPoolShares => Set<AllocationPoolShareRecord>();
     public DbSet<EvidenceDispositionRecord> EvidenceDispositions => Set<EvidenceDispositionRecord>();
+    public DbSet<ManagedFormulaRecord> ManagedFormulas => Set<ManagedFormulaRecord>();
     public DbSet<TransportRouteTemplateRecord> TransportRouteTemplates => Set<TransportRouteTemplateRecord>();
     public DbSet<ActivityImportBatchRecord> ActivityImportBatches => Set<ActivityImportBatchRecord>();
     public DbSet<LegacyImportBatchRecord> LegacyImportBatches => Set<LegacyImportBatchRecord>();
@@ -64,7 +65,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
                      typeof(OrganizationInvitationRecord), typeof(InventoryProjectVersionRecord),
                      typeof(PcrVersionRecord), typeof(LifecycleStageDeclarationRecord),
                      typeof(EmissionFactorVersionRecord),
-                     typeof(InventoryReviewFindingRecord), typeof(InventoryVerificationRecord), typeof(AllocationPoolRecord), typeof(EvidenceDispositionRecord),
+                     typeof(InventoryReviewFindingRecord), typeof(InventoryVerificationRecord), typeof(AllocationPoolRecord), typeof(EvidenceDispositionRecord), typeof(ManagedFormulaRecord),
                      typeof(OrganizationFactorSettingRecord)
                  })
         {
@@ -296,6 +297,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.Property(item => item.AllocationFactor).HasPrecision(18, 15);
             entity.HasOne<AllocationPoolRecord>().WithMany().HasForeignKey(item => item.AllocationPoolId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(item => item.TransportLegJson).HasColumnType("jsonb");
+            entity.HasOne<ManagedFormulaRecord>().WithMany().HasForeignKey(item => item.ManagedFormulaId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(item => item.QualityAssessmentJson).HasColumnType("jsonb");
             entity.Property(item => item.EstimationReason).HasMaxLength(4000);
             entity.Property(item => item.DataQuality).HasMaxLength(100);
@@ -336,6 +338,24 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
             entity.HasIndex(item => new { item.AllocationPoolId, item.ProductVersionId }).IsUnique();
             entity.HasOne<AllocationPoolRecord>().WithMany().HasForeignKey(item => item.AllocationPoolId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<ProductVersionRecord>().WithMany().HasForeignKey(item => item.ProductVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<ManagedFormulaRecord>(entity =>
+        {
+            entity.ToTable("managed_formulas");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Name).HasMaxLength(200);
+            entity.Property(item => item.ActivityKind).HasMaxLength(60);
+            entity.Property(item => item.Expression).HasMaxLength(500);
+            entity.Property(item => item.InputsJson).HasColumnType("jsonb");
+            entity.Property(item => item.OutputUnitCode).HasMaxLength(40);
+            entity.Property(item => item.Basis).HasMaxLength(2000);
+            entity.Property(item => item.TestCasesJson).HasColumnType("jsonb");
+            entity.Property(item => item.Status).HasMaxLength(20);
+            entity.Property(item => item.ReviewComment).HasMaxLength(2000);
+            entity.Property(item => item.WithdrawalReason).HasMaxLength(2000);
+            entity.HasIndex(item => new { item.FormulaKey, item.VersionNumber }).IsUnique();
+            entity.HasIndex(item => new { item.OrganizationId, item.Status });
+            entity.HasOne<OrganizationRecord>().WithMany().HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<TransportRouteTemplateRecord>(entity =>
         {
@@ -659,6 +679,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
         builder.Entity<AllocationPoolRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<AllocationPoolShareRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<EvidenceDispositionRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
+        builder.Entity<ManagedFormulaRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<TransportRouteTemplateRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<ActivityImportBatchRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);
         builder.Entity<CalculationRunRecord>().HasQueryFilter(item => _organizationScope.OrganizationId != null && item.OrganizationId == _organizationScope.OrganizationId);

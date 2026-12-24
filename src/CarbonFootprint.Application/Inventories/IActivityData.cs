@@ -4,7 +4,8 @@ using CarbonFootprint.Domain.Modules.Inventories;
 namespace CarbonFootprint.Application.Inventories;
 
 /// <summary>One activity data entry as submitted; "__other__" selections carry their free-text value in the matching *Other field.
-/// With <c>AllocationPoolId</c> the allocation factor is the pool share of the inventory's product, not the submitted value.</summary>
+/// With <c>AllocationPoolId</c> the allocation factor is the pool share of the inventory's product, not the submitted value.
+/// With <c>ManagedFormulaId</c> the amount and its unit come from that organization formula and <c>ManagedInputs</c>.</summary>
 public sealed record ActivityInput(
     Guid InventoryProjectVersionId,
     LifecycleStage LifecycleStage,
@@ -36,7 +37,9 @@ public sealed record ActivityInput(
     string? DataQuality,
     Guid? AllocationPoolId = null,
     CarbonFootprint.Domain.Modules.Transport.TransportLeg? TransportLeg = null,
-    CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment? QualityAssessment = null);
+    CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment? QualityAssessment = null,
+    Guid? ManagedFormulaId = null,
+    IReadOnlyDictionary<string, decimal?>? ManagedInputs = null);
 
 /// <summary>An uploaded evidence file; <see cref="Content"/> is null when nothing was chosen. Category is a controlled evidence category code.</summary>
 public sealed record EvidenceUpload(

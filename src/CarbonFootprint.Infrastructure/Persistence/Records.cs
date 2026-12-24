@@ -370,6 +370,9 @@ public sealed class ActivityDataRecord : IOrganizationOwned
     public required string CanonicalUnitCode { get; set; }
     public required string ConversionRuleVersion { get; set; }
     public required string AmountFormulaId { get; set; }
+
+    /// <summary>Organization formula that derived the amount; null for a built-in formula.</summary>
+    public Guid? ManagedFormulaId { get; set; }
     public required string FormulaInputsJson { get; set; }
     public DateOnly PeriodStart { get; set; }
     public DateOnly PeriodEnd { get; set; }
@@ -578,6 +581,33 @@ public sealed class AllocationPoolShareRecord : IOrganizationOwned
     public Guid ProductVersionId { get; set; }
     public decimal BasisValue { get; set; }
     public decimal Share { get; set; }
+}
+
+/// <summary>One immutable version of an organization's activity-amount formula; only its status and decision fields change.</summary>
+public sealed class ManagedFormulaRecord : IOrganizationOwned
+{
+    public uint RowVersion { get; private set; }
+
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid FormulaKey { get; set; }
+    public int VersionNumber { get; set; }
+    public required string Name { get; set; }
+    public required string ActivityKind { get; set; }
+    public required string Expression { get; set; }
+    public required string InputsJson { get; set; }
+    public required string OutputUnitCode { get; set; }
+    public required string Basis { get; set; }
+    public required string TestCasesJson { get; set; }
+    public required string Status { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public Guid? ReviewedBy { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public string ReviewComment { get; set; } = string.Empty;
+    public Guid? WithdrawnBy { get; set; }
+    public DateTimeOffset? WithdrawnAt { get; set; }
+    public string WithdrawalReason { get; set; } = string.Empty;
 }
 
 /// <summary>A reusable transport route; <c>LegsJson</c> holds the legs as activity inputs without weight, allocation or source.</summary>
