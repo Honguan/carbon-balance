@@ -164,6 +164,12 @@ if (rateLimitPermitCount <= 0)
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = (rejected, _) =>
+    {
+        if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var delay))
+            rejected.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(delay.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return ValueTask.CompletedTask;
+    };
     var globalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -373,7 +379,7 @@ app.UseStatusCodePages(async statusCodeContext =>
         return;
     }
 
-    await Task.CompletedTask;
+    await StatusPages.WriteAsync(httpContext);
 });
 
 app.Use(async (context, next) =>
