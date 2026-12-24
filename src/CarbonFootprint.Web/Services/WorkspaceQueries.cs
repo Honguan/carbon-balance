@@ -3,6 +3,7 @@ using CarbonFootprint.Web.Pages;
 using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
+using CarbonFootprint.Domain.Modules.Units;
 using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,11 @@ namespace CarbonFootprint.Web.Services;
 public sealed record ProjectPicker(IReadOnlyList<InventoryProjectVersionRecord> Projects, int Total);
 
 public sealed record FactorPage(IReadOnlyList<EmissionFactorVersionRecord> Items, int Total, int PageCount, int Page);
+
+public sealed record PcrCatalogue(
+    IReadOnlyList<PcrVersionRecord> Versions,
+    IReadOnlyList<PcrStageRuleRecord> StageRules,
+    IReadOnlyList<PcrVersionRecord> Selectable);
 
 public sealed record AllocationPoolOption(Guid Id, string Name, int Version, string Method, decimal Share);
 
@@ -55,6 +61,35 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
             projects.Add(requested);
         }
         return new ProjectPicker(projects, total);
+    }
+
+    /// <summary>Every PCR version with its stage rules; Selectable holds the published and approved ones.</summary>
+    public async Task<PcrCatalogue> LoadPcrCatalogueAsync(CancellationToken cancellationToken)
+    {
+        var versions = await db.PcrVersions.AsNoTracking()
+            .OrderBy(item => item.RegistrationNumber).ThenByDescending(item => item.VersionNumber).ToArrayAsync(cancellationToken);
+        var rules = await db.PcrStageRules.AsNoTracking().OrderBy(item => item.LifecycleStage).ToArrayAsync(cancellationToken);
+        var selectable = versions
+            .Where(item => PcrRuleSetMapper.ToRuleSet(item, rules.Where(rule => rule.PcrVersionId == item.Id)).IsPublishedAndApproved)
+            .ToArray();
+        return new PcrCatalogue(versions, rules, selectable);
+    }
+
+    public async Task<PcrVersionRecord?> FindPcrAsync(Guid? pcrVersionId, CancellationToken cancellationToken) =>
+        pcrVersionId is { } id
+            ? await db.PcrVersions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
+            : null;
+
+    /// <summary>Units of the catalogue version the project's activities already use, or the current one.</summary>
+    public async Task<IReadOnlyList<UnitRecord>> ListUnitsAsync(Guid? projectId, CancellationToken cancellationToken)
+    {
+        var version = projectId is { } id
+            ? UnitCatalogue.ResolveVersion(await db.ActivityData.AsNoTracking()
+                .Where(item => item.InventoryProjectVersionId == id && item.RetiredAt == null)
+                .Select(item => item.ConversionRuleVersion).Distinct().ToArrayAsync(cancellationToken))
+            : UnitCatalogue.CurrentVersion;
+        return await db.Units.AsNoTracking().Where(item => item.CatalogueVersion == version)
+            .OrderBy(item => item.Code).ToArrayAsync(cancellationToken);
     }
 
     public async Task<FactorPage> ListFactorsAsync(string? search, int page, CancellationToken cancellationToken)

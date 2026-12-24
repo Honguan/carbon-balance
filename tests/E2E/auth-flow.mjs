@@ -263,11 +263,15 @@ try {
         `Remember-me cookie expires too early: ${persistentCookie.expires}.`
     );
 
+    // Section names are case-insensitive, and onboarding works from any section page.
+    await page.goto(`${baseUrl}/Workspace/PCR`, { waitUntil: "domcontentloaded" });
     await page.locator("#organizationName").fill("E2E 碳足跡組織");
     await page.getByRole("button", { name: "建立組織" }).click();
     await expectUrl(page, "/Workspace", "Organization creation left the workspace");
     await page.getByText("組織已建立。").waitFor({ state: "visible" });
     await page.getByText("目前組織", { exact: true }).waitFor({ state: "visible" });
+    await page.goto(`${baseUrl}/Workspace/setup`, { waitUntil: "domcontentloaded" });
+    await expectUrl(page, "/Workspace/inventory", "The former setup section did not lead to the inventory page");
 
     const staleOrganizationContext = await browser.newContext();
     await staleOrganizationContext.addCookies([persistentCookie]);

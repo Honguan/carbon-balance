@@ -1,0 +1,15 @@
+@page "/Workspace/{section:regex(^factors$)}"
+@model CarbonFootprint.Web.Pages.WorkspaceFactorsModel
+@{
+    ViewData["Title"] = "盤查工作區";
+    Layout = "_WorkspaceLayout";
+}
+<div class="row g-4">
+    <div class="col-12">
+        <partial name="_FactorDatabase" model="Model" />
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

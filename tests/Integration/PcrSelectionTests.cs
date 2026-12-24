@@ -110,7 +110,7 @@ public sealed class PcrSelectionTests
         CreatedAt = DateTimeOffset.UtcNow
     };
 
-    private static async Task<(WorkspaceModel Page, IActionResult Result)> CreateInventoryAsync(
+    private static async Task<(WorkspaceInventoryModel Page, IActionResult Result)> CreateInventoryAsync(
         CarbonFootprintDbContext db, Guid organizationId, Guid actorId, Guid productVersionId, Guid pcrId,
         string functionalUnit, string declaredUnit, string boundary)
     {
@@ -120,9 +120,10 @@ public sealed class PcrSelectionTests
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, actorId.ToString())], "fixture"))
         };
-        var page = new WorkspaceModel(db, new Scope(organizationId), null!,
-            services.GetRequiredService<UserManager<ApplicationUser>>(), null!, null!,
-            new AllowedAuthorization(), null!, null!, null!, InventoryServices.Workflow(db, new AllowedAuthorization(), new Scope(organizationId)), InventoryServices.Readiness(db), InventoryServices.Activities(db, new AllowedAuthorization(), new Scope(organizationId)), InventoryServices.Organization(db, new AllowedAuthorization(), new Scope(organizationId), null!, services.GetRequiredService<UserManager<ApplicationUser>>()), InventoryServices.Products(db, new AllowedAuthorization(), new Scope(organizationId)), InventoryServices.Inventories(db, new AllowedAuthorization(), new Scope(organizationId)), InventoryServices.Export(db, new AllowedAuthorization(), new InventorySnapshotReader(db), CalculationBuildProvenance.Create("pcr-selection-fixture", new string('a', 40))))
+        var page = new WorkspaceInventoryModel(
+            InventoryServices.Shell(db, new AllowedAuthorization(), new Scope(organizationId), services.GetRequiredService<UserManager<ApplicationUser>>()),
+            InventoryServices.Inventories(db, new AllowedAuthorization(), new Scope(organizationId)),
+            InventoryServices.Workflow(db, new AllowedAuthorization(), new Scope(organizationId)))
         {
             PageContext = new PageContext { HttpContext = http },
             TempData = new TempDataDictionary(http, new FixtureTempData())

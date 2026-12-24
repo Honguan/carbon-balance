@@ -1,0 +1,496 @@
+@page "/Workspace/{section:regex(^lifecycle$)}/{stage?}"
+@model CarbonFootprint.Web.Pages.WorkspaceLifecycleModel
+@using CarbonFootprint.Application.Exports
+@using CarbonFootprint.Domain.Modules.Calculations
+@using CarbonFootprint.Domain.Modules.Inventories
+@{
+    ViewData["Title"] = "盤查工作區";
+    Layout = "_WorkspaceLayout";
+    string DisplayAmount(decimal value) => value.ToString("0.############################");
+    var selectedPcr = Model.SelectedPcr;
+    var factorsById = Model.ReferencedFactors;
+    var hasSelectableFactors = Model.SelectableFactors.Count > 0;
+    string ScanStatusName(string status) => status switch
+    {
+        "Pending" => "掃描中",
+        "Clean" => "掃描通過",
+        "Rejected" => "已拒絕",
+        "Failed" => "掃描失敗",
+        _ => "其他狀態"
+    };
+    var lifecycleSections = new[]
+    {
+        new { Stage = LifecycleStage.RawMaterial, Number = "01", Slug = "raw-material", Title = "原料取得階段", Summary = "原物料投入與供應商運輸", Formula = "原料投入量 × 對應係數；原料運輸以重量 × 距離換算重量距離後 × 運輸係數。", ActivityLabel = "原物料名稱／運輸項目", ScenarioLabel = "材質／供應商名稱與地址", ValueLabel = "投入量／重量距離活動量", Kinds = new[] { ActivityDataKind.Material, ActivityDataKind.MaterialTransport } },
+        new { Stage = LifecycleStage.Manufacturing, Number = "02", Slug = "manufacturing", Title = "製造階段", Summary = "能資源、製造廢棄與委外運輸", Formula = "每一種能資源消耗分筆乘係數；廢棄量先換算係數分母單位，委外運輸以重量距離乘係數。", ActivityLabel = "能資源／廢棄物名稱", ScenarioLabel = "製程／處理廠與運輸說明", ValueLabel = "消耗量／廢棄量／重量距離", Kinds = new[] { ActivityDataKind.Energy, ActivityDataKind.ManufacturingWaste, ActivityDataKind.OutsourcedTreatmentTransport } },
+        new { Stage = LifecycleStage.Distribution, Number = "03", Slug = "distribution", Title = "配送與銷售階段", Summary = "配銷據點與銷售運輸", Formula = "單趟距離 × 單位產品重量 ÷ 1000 得到 tkm，再乘該運具排放係數。", ActivityLabel = "配銷據點／運輸項目", ScenarioLabel = "據點地址／運輸工具與重量距離來源", ValueLabel = "重量距離活動量（建議 tkm）", Kinds = new[] { ActivityDataKind.DistributionTransport } },
+        new { Stage = LifecycleStage.Use, Number = "04", Slug = "use", Title = "使用階段", Summary = "使用壽命、頻率、能源與耗材", Formula = "每個能源或耗材的情境消耗量分別乘對應係數；多個消耗項目逐筆加總。", ActivityLabel = "使用情境／消耗項目", ScenarioLabel = "壽命、頻率與消耗量公式說明", ValueLabel = "該消耗項目的公式結果", Kinds = new[] { ActivityDataKind.UseEnergy, ActivityDataKind.UseConsumable } },
+        new { Stage = LifecycleStage.EndOfLife, Number = "05", Slug = "end-of-life", Title = "廢棄處理階段", Summary = "回收、焚化、掩埋與處理運輸", Formula = "廢棄量依單位目錄換算（kg ÷ 1000 → tonne）後乘處理係數；運輸另以 tkm 乘係數。", ActivityLabel = "處理方式／運輸項目", ScenarioLabel = "處理廠／服務與運輸情境", ValueLabel = "廢棄量／重量距離活動量", Kinds = new[] { ActivityDataKind.EndOfLifeTreatment, ActivityDataKind.EndOfLifeTransport } }
+    };
+    var activeLifecycleSections = lifecycleSections.Where(item => item.Slug == Model.Stage).ToArray();
+}
+<div class="row g-4">
+    <div class="col-12">
+        <section class="card h-100 workspace-card" id="lifecycle">
+            <div class="card-body">
+                <div class="workspace-card-heading">
+                    <span class="workspace-step">06</span>
+                    <div>
+                        <h2 class="h4">五階段活動數據</h2>
+                        <p>每個生命週期階段使用獨立頁面，逐筆記錄活動量、換算單位、係數與資料品質。</p>
+                    </div>
+                </div>
+                @if (selectedPcr?.FormulaRuleSetVersion != ActivityEmissionFormula.PcrFormulaRuleSetV1)
+                {
+                    <p class="alert alert-warning">階段計算公式尚待適用 PCR 與領域審核者確認；完成確認前不可正式提交。</p>
+                }
+                @if (Model.InventoryProjects.Count > 0)
+                {
+                <nav class="lifecycle-section-nav" aria-label="五階段分頁">
+                    @foreach (var stageSection in lifecycleSections)
+                    {
+                        <a data-workspace-nav asp-page="/Workspace"
+                           asp-route-section="lifecycle"
+                           asp-route-stage="@stageSection.Slug"
+                           asp-route-projectVersionId="@Model.ProjectVersionId"
+                           aria-current="@(Model.Stage == stageSection.Slug ? "page" : null)">
+                            <span>@stageSection.Number</span>@InventoryDisplayNames.Stage(stageSection.Stage)
+                        </a>
+                    }
+                </nav>
+
+                <div class="lifecycle-input-list">
+                    @foreach (var stageSection in activeLifecycleSections)
+                    {
+                        var stageActivities = Model.Activities.Where(item => item.InventoryProjectVersionId == Model.ProjectVersionId && item.LifecycleStage == (int)stageSection.Stage).ToArray();
+                        var stageHasMissingFactor = stageActivities.Any(activity => !factorsById.ContainsKey(activity.FactorVersionId));
+                        var stageEmissions = stageHasMissingFactor
+                            ? (decimal?)null
+                            : stageActivities.Sum(activity => ActivityEmissionFormula.Calculate(
+                                activity.CanonicalValue,
+                                factorsById[activity.FactorVersionId].Value,
+                                activity.AllocationFactor));
+                        <section class="lifecycle-input-section" id="@stageSection.Slug">
+                            <header>
+                                <span>@stageSection.Number</span>
+                                <div>
+                                    <h3>@InventoryDisplayNames.Stage(stageSection.Stage)</h3>
+                                    <p>@stageSection.Summary</p>
+                                </div>
+                                <strong>@stageActivities.Length 筆／@(stageEmissions.HasValue ? $"{DisplayAmount(stageEmissions.Value)} kgCO2e" : "係數版本遺失")</strong>
+                            </header>
+                            <div class="lifecycle-formula-note">
+                                <strong>階段計算方式</strong>
+                                <span>@stageSection.Formula</span>
+                                <span>系統先依受控單位目錄換算，再逐筆執行「活動量 × 係數 × 分配比例」。</span>
+                            </div>
+                            @if (!Model.CanEditInventory)
+                            {
+                                <p class="alert alert-secondary">目前為唯讀：需要編輯權限，且盤查須為草稿或退回補正狀態。</p>
+                            }
+                            <form method="post" asp-page-handler="AddActivity" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId" id="activity-editor" data-emission-form preserve-input-for="AddActivity-@stageSection.Slug" preserve-input-editing="@(Model.EditingActivity is not null)">
+                                <fieldset disabled="@(!Model.CanEditInventory)">
+                                @if (Model.EditingActivity is not null)
+                                {
+                                    <input type="hidden" name="activityId" value="@Model.EditingActivity.Id" />
+                                    <div class="alert alert-info">正在更正「@Model.EditingActivity.Name」。儲存後保留舊活動與歷史計算，新活動請重新附上佐證。</div>
+                                }
+                                <input type="hidden" name="lifecycleStage" value="@stageSection.Stage" />
+                                <input type="hidden" name="inventoryProjectVersionId" value="@Model.ProjectVersionId" />
+                                <div class="lifecycle-form-grid">
+                                    <div class="lifecycle-field">
+                                        <label class="form-label" for="kind-@stageSection.Slug">活動類型</label>
+                                        <select class="form-select" id="kind-@stageSection.Slug" name="activityKind" required>
+                                            @foreach (var kind in stageSection.Kinds)
+                                            {
+                                                var formulaKind = ActivityAmountFormula.IsTransport(kind)
+                                                    ? "transport"
+                                                    : ActivityAmountFormula.IsUseScenario(kind) ? "use" : "direct";
+                                                var amountFormula = ActivityAmountFormula.ForKind(kind);
+                                                <option value="@kind" data-formula-kind="@formulaKind" data-formula-id="@amountFormula.Id" data-formula-inputs="@string.Join(',', amountFormula.Inputs.Select(input => input.Name))" title="@amountFormula.Description">@InventoryDisplayNames.ActivityKind(kind)</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div class="lifecycle-field">
+                                        <label class="form-label" for="activity-@stageSection.Slug">@stageSection.ActivityLabel</label>
+                                        <select class="form-select" id="activity-@stageSection.Slug" name="activityName" required data-controlled-other data-other-target="#activity-other-@stageSection.Slug">
+                                            @if (stageSection.Stage == LifecycleStage.RawMaterial)
+                                            {
+                                                <option value="主要原物料">主要原物料</option>
+                                                <option value="包裝材料">包裝材料</option>
+                                                <option value="輔助材料">輔助材料</option>
+                                                <option value="供應商運輸">供應商運輸</option>
+                                            }
+                                            else if (stageSection.Stage == LifecycleStage.Manufacturing)
+                                            {
+                                                <option value="市電">市電</option>
+                                                <option value="自發電力">自發電力</option>
+                                                <option value="天然氣／燃料">天然氣／燃料</option>
+                                                <option value="蒸汽">蒸汽</option>
+                                                <option value="用水">用水</option>
+                                                <option value="冷媒">冷媒</option>
+                                                <option value="製造廢棄物">製造廢棄物</option>
+                                                <option value="委外處理運輸">委外處理運輸</option>
+                                            }
+                                            else if (stageSection.Stage == LifecycleStage.Distribution)
+                                            {
+                                                <option value="公路運輸">公路運輸</option>
+                                                <option value="鐵路運輸">鐵路運輸</option>
+                                                <option value="海運">海運</option>
+                                                <option value="空運">空運</option>
+                                            }
+                                            else if (stageSection.Stage == LifecycleStage.Use)
+                                            {
+                                                <option value="使用電力">使用電力</option>
+                                                <option value="使用用水">使用用水</option>
+                                                <option value="使用燃料">使用燃料</option>
+                                                <option value="耗材／維護">耗材／維護</option>
+                                            }
+                                            else
+                                            {
+                                                <option value="回收">回收</option>
+                                                <option value="焚化">焚化</option>
+                                                <option value="掩埋">掩埋</option>
+                                                <option value="廢棄物運輸">廢棄物運輸</option>
+                                            }
+                                            <option value="__other__">其他（自行輸入）</option>
+                                        </select>
+                                        <input class="form-control mt-2" id="activity-other-@stageSection.Slug" name="activityNameOther" aria-label="其他活動名稱" placeholder="請輸入其他活動項目" maxlength="300" hidden />
+                                    </div>
+                                    <div class="lifecycle-field lifecycle-field--wide">
+                                        <label class="form-label" for="scenario-@stageSection.Slug">@stageSection.ScenarioLabel</label>
+                                        <input class="form-control" id="scenario-@stageSection.Slug" name="supplierOrScenario" maxlength="1000" />
+                                    </div>
+                                    @if (stageSection.Stage == LifecycleStage.Manufacturing)
+                                    {
+                                        <div class="lifecycle-field">
+                                            <label class="form-label" for="equipment-@stageSection.Slug">設備類別（選填）</label>
+                                            <select class="form-select" id="equipment-@stageSection.Slug" name="equipmentCategory" data-controlled-other data-other-target="#equipment-other-@stageSection.Slug">
+                                                <option value="">不指定設備</option>
+                                                <option value="生產機台">生產機台</option>
+                                                <option value="空壓機">空壓機</option>
+                                                <option value="鍋爐">鍋爐</option>
+                                                <option value="冰水主機／冷凍設備">冰水主機／冷凍設備</option>
+                                                <option value="空調／通風">空調／通風</option>
+                                                <option value="泵浦／馬達">泵浦／馬達</option>
+                                                <option value="照明">照明</option>
+                                                <option value="__other__">其他（自行輸入）</option>
+                                            </select>
+                                            <input class="form-control mt-2" id="equipment-other-@stageSection.Slug" name="equipmentCategoryOther" aria-label="其他設備類別" placeholder="請輸入其他設備類別" maxlength="200" hidden />
+                                            <p class="workspace-select-help">設備類別為選填；品牌、型號、功率與效率只在 PCR 或分配佐證需要時填入情境說明。</p>
+                                        </div>
+                                    }
+                                    <div class="lifecycle-field">
+                                        <label class="form-label" for="source-type-@stageSection.Slug">資料來源類型</label>
+                                        <select class="form-select" id="source-type-@stageSection.Slug" name="dataSourceType" required data-controlled-other data-other-target="#source-type-other-@stageSection.Slug">
+                                            <option value="一級數據－直接量測">一級數據－直接量測</option>
+                                            <option value="一級數據－帳單／發票">一級數據－帳單／發票</option>
+                                            <option value="一級數據－供應商提供">一級數據－供應商提供</option>
+                                            <option value="二級數據－資料庫／文獻">二級數據－資料庫／文獻</option>
+                                            <option value="估算／替代資料">估算／替代資料</option>
+                                            <option value="__other__">其他（自行輸入）</option>
+                                        </select>
+                                        <input class="form-control mt-2" id="source-type-other-@stageSection.Slug" name="dataSourceTypeOther" aria-label="其他資料來源類型" placeholder="請輸入其他來源類型" maxlength="200" hidden />
+                                    </div>
+                                    <div class="lifecycle-field">
+                                        <label class="form-label" for="provider-@stageSection.Slug">資料提供者</label>
+                                        <select class="form-select" id="provider-@stageSection.Slug" name="dataProviderType" required data-controlled-other data-other-target="#provider-other-@stageSection.Slug">
+                                            <option value="本組織／廠場">本組織／廠場</option>
+                                            <option value="供應商">供應商</option>
+                                            <option value="公用事業單位">公用事業單位</option>
+                                            <option value="物流／處理業者">物流／處理業者</option>
+                                            <option value="主管機關／資料庫維護者">主管機關／資料庫維護者</option>
+                                            <option value="__other__">其他（自行輸入）</option>
+                                        </select>
+                                        <input class="form-control mt-2" id="provider-other-@stageSection.Slug" name="dataProviderOther" aria-label="其他資料提供者" placeholder="請輸入其他提供者" maxlength="300" hidden />
+                                    </div>
+                                    <div class="lifecycle-field">
+                                        <label class="form-label" for="collection-@stageSection.Slug">取得方式</label>
+                                        <select class="form-select" id="collection-@stageSection.Slug" name="collectionMethod" required data-controlled-other data-other-target="#collection-other-@stageSection.Slug">
+                                            <option value="直接量測">直接量測</option>
+                                            <option value="帳單／發票／出貨紀錄">帳單／發票／出貨紀錄</option>
+                                            <option value="ERP／MES／管理系統匯出">ERP／MES／管理系統匯出</option>
+                                            <option value="供應商聲明／問卷">供應商聲明／問卷</option>
+                                            <option value="資料庫／文獻查詢">資料庫／文獻查詢</option>
+                                            <option value="計算／估算">計算／估算</option>
+                                            <option value="__other__">其他（自行輸入）</option>
+                                        </select>
+                                        <input class="form-control mt-2" id="collection-other-@stageSection.Slug" name="collectionMethodOther" aria-label="其他取得方式" placeholder="請輸入其他取得方式" maxlength="300" hidden />
+                                    </div>
+                                    <div class="lifecycle-field lifecycle-field--wide">
+                                        <label class="form-label" for="source-reference-@stageSection.Slug">來源參照</label>
+                                        <input class="form-control" id="source-reference-@stageSection.Slug" name="sourceReference" placeholder="帳單、電表、文件、資料集或供應商聲明編號" required maxlength="500" />
+                                    </div>
+                                    <div class="lifecycle-field" data-direct-input>
+                                        <label class="form-label" for="value-@stageSection.Slug">@stageSection.ValueLabel</label>
+                                        <input class="form-control" type="number" step="any" min="0" id="value-@stageSection.Slug" name="rawValue" />
+                                    </div>
+                                    <div class="lifecycle-field" data-transport-input hidden>
+                                        <label class="form-label" for="distance-@stageSection.Slug">運輸距離（km）</label>
+                                        <input class="form-control" type="number" step="any" min="0" id="distance-@stageSection.Slug" name="transportDistanceKm" />
+                                    </div>
+                                    <div class="lifecycle-field" data-transport-input hidden>
+                                        <label class="form-label" for="weight-@stageSection.Slug">運輸重量（kg）</label>
+                                        <input class="form-control" type="number" step="any" min="0" id="weight-@stageSection.Slug" name="transportWeightKg" />
+                                    </div>
+                                    @{
+                                        var editingLeg = Model.EditingActivity?.TransportLegJson is { } legJson
+                                            ? System.Text.Json.JsonSerializer.Deserialize<CarbonFootprint.Domain.Modules.Transport.TransportLeg>(legJson) : null;
+                                    }
+                                    <fieldset class="lifecycle-field lifecycle-field--wide" data-transport-leg hidden>
+                                        <legend class="h6">多段運輸路段（選填；同一運輸鏈的各段依順序填寫為多筆運輸活動）</legend>
+                                        <div class="row g-2">
+                                            <div class="col-md-4"><label class="form-label" for="leg-chain-@stageSection.Slug">運輸鏈名稱</label><input class="form-control" id="leg-chain-@stageSection.Slug" name="transportLeg.ChainName" maxlength="200" value="@editingLeg?.ChainName" /></div>
+                                            <div class="col-md-2"><label class="form-label" for="leg-seq-@stageSection.Slug">第幾段</label><input class="form-control" id="leg-seq-@stageSection.Slug" name="transportLeg.Sequence" type="number" min="1" value="@editingLeg?.Sequence" /></div>
+                                            <div class="col-md-3"><label class="form-label" for="leg-origin-@stageSection.Slug">起點</label><input class="form-control" id="leg-origin-@stageSection.Slug" name="transportLeg.Origin" maxlength="200" value="@editingLeg?.Origin" /></div>
+                                            <div class="col-md-3"><label class="form-label" for="leg-destination-@stageSection.Slug">終點</label><input class="form-control" id="leg-destination-@stageSection.Slug" name="transportLeg.Destination" maxlength="200" value="@editingLeg?.Destination" /></div>
+                                            <div class="col-md-3">
+                                                <label class="form-label" for="leg-mode-@stageSection.Slug">運輸方式</label>
+                                                <select class="form-select" id="leg-mode-@stageSection.Slug" name="transportLeg.Mode">
+                                                    @foreach (var (mode, label) in new[] { ("Road", "公路"), ("Rail", "鐵路"), ("Sea", "海運"), ("Air", "空運"), ("InlandWaterway", "內河"), ("Pipeline", "管線"), ("Custom", "自訂") })
+                                                    {
+                                                        <option value="@mode" selected="@(editingLeg?.Mode.ToString() == mode)">@label</option>
+                                                    }
+                                                </select>
+                                            </div>
+                                            <div class="col-md-3"><label class="form-label" for="leg-vehicle-@stageSection.Slug">車輛／船舶／機型等級</label><input class="form-control" id="leg-vehicle-@stageSection.Slug" name="transportLeg.VehicleClass" maxlength="200" value="@editingLeg?.VehicleClass" /></div>
+                                            <div class="col-md-3"><label class="form-label" for="leg-fuel-@stageSection.Slug">燃料</label><input class="form-control" id="leg-fuel-@stageSection.Slug" name="transportLeg.FuelType" maxlength="100" value="@editingLeg?.FuelType" /></div>
+                                            <div class="col-md-3"><label class="form-label" for="leg-distance-@stageSection.Slug">距離來源</label><input class="form-control" id="leg-distance-@stageSection.Slug" name="transportLeg.DistanceSource" maxlength="300" value="@editingLeg?.DistanceSource" /></div>
+                                            <div class="col-md-3"><label class="form-label" for="leg-load-@stageSection.Slug">裝載率（0～1，紀錄用）</label><input class="form-control" id="leg-load-@stageSection.Slug" name="transportLeg.LoadFactor" type="number" step="any" min="0" max="1" value="@editingLeg?.LoadFactor" /></div>
+                                            <div class="col-md-3"><label class="form-label" for="leg-empty-@stageSection.Slug">空車回程比例（0～1，紀錄用）</label><input class="form-control" id="leg-empty-@stageSection.Slug" name="transportLeg.EmptyReturnRatio" type="number" step="any" min="0" max="1" value="@editingLeg?.EmptyReturnRatio" /></div>
+                                            <div class="col-md-3"><label class="form-label" for="leg-transship-@stageSection.Slug">轉運說明</label><input class="form-control" id="leg-transship-@stageSection.Slug" name="transportLeg.Transshipment" maxlength="300" value="@editingLeg?.Transshipment" /></div>
+                                            <div class="col-md-3"><label class="form-label" for="leg-custom-@stageSection.Slug">自訂方式說明</label><input class="form-control" id="leg-custom-@stageSection.Slug" name="transportLeg.CustomModeDescription" maxlength="300" value="@editingLeg?.CustomModeDescription" /></div>
+                                            <div class="col-md-3 form-check mt-4"><input class="form-check-input" id="leg-cold-@stageSection.Slug" name="transportLeg.Refrigerated" type="checkbox" value="true" checked="@(editingLeg?.Refrigerated == true)" /><label class="form-check-label" for="leg-cold-@stageSection.Slug">冷藏／冷凍運輸</label></div>
+                                        </div>
+                                        <p class="workspace-help">裝載率、空車回程與冷藏為紀錄用假設，須已反映在所選係數中；系統不另行調整排放量。</p>
+                                    </fieldset>
+                                    <div class="lifecycle-field" data-use-input hidden>
+                                        <label class="form-label" for="lifetime-@stageSection.Slug">使用壽命／期間數</label>
+                                        <input class="form-control" type="number" step="any" min="0" id="lifetime-@stageSection.Slug" name="useLifetime" />
+                                    </div>
+                                    <div class="lifecycle-field" data-use-input hidden>
+                                        <label class="form-label" for="frequency-@stageSection.Slug">每期間使用頻率</label>
+                                        <input class="form-control" type="number" step="any" min="0" id="frequency-@stageSection.Slug" name="useFrequency" />
+                                    </div>
+                                    <div class="lifecycle-field" data-use-input hidden>
+                                        <label class="form-label" for="consumption-@stageSection.Slug">每次能源／耗材消耗量</label>
+                                        <input class="form-control" type="number" step="any" min="0" id="consumption-@stageSection.Slug" name="useConsumptionPerUse" />
+                                    </div>
+                                    <div class="lifecycle-field" data-unit-input>
+                                        <label class="form-label" for="raw-unit-@stageSection.Slug">原始單位</label>
+                                        <select class="form-select" id="raw-unit-@stageSection.Slug" name="rawUnitCode" required>
+                                            @foreach (var unit in Model.Units)
+                                            {
+                                                <option value="@unit.Code">@unit.Code</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div class="lifecycle-field" data-unit-input>
+                                        <label class="form-label" for="canonical-unit-@stageSection.Slug">計算標準單位</label>
+                                        <select class="form-select" id="canonical-unit-@stageSection.Slug" name="canonicalUnitCode" required>
+                                            @foreach (var unit in Model.Units)
+                                            {
+                                                <option value="@unit.Code">@unit.Code</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div class="lifecycle-field lifecycle-field--wide">
+                                        <label class="form-label" for="factor-@stageSection.Slug">排放係數版本</label>
+                                        <input class="form-control mb-2"
+                                               id="factor-search-@stageSection.Slug"
+                                               type="search"
+                                               placeholder="先輸入係數名稱、單位或來源查詢"
+                                               data-factor-filter />
+                                        <select class="form-select" id="factor-@stageSection.Slug" name="factorVersionId" required disabled="@(!hasSelectableFactors)" aria-describedby="factor-@stageSection.Slug-help" data-factor-select>
+                                            <option value="">@(hasSelectableFactors ? "請選擇已發布排放係數" : "尚無已發布排放係數")</option>
+                                            @foreach (var factor in Model.SelectableFactors)
+                                            {
+                                                <option value="@factor.Id"
+                                                        data-factor-value="@factor.Value"
+                                                        data-factor-unit="@factor.DenominatorUnitCode"
+                                                        data-factor-search="@factor.Name @factor.DenominatorUnitCode @factor.SourceName @factor.SourceDatasetVersion">
+                                                    @factor.Name：@factor.Value kgCO2e／@factor.DenominatorUnitCode（@factor.SourceDatasetVersion）
+                                                </option>
+                                            }
+                                        </select>
+                                        @if (Model.SelectableFactorTotal > Model.SelectableFactors.Count)
+                                        {
+                                            <p class="workspace-select-help">已發布係數共 @Model.SelectableFactorTotal 筆，僅列出前 @Model.SelectableFactors.Count 筆；其餘請至係數資料庫查詢。</p>
+                                        }
+                                        <p class="workspace-select-help" id="factor-@stageSection.Slug-help">
+                                            @if (!hasSelectableFactors)
+                                            {
+                                                <span>請先到 <a asp-page="/Workspace" asp-route-section="factors" asp-route-projectVersionId="@Model.ProjectVersionId">排放係數</a> 建立、審查並發布係數版本。</span>
+                                            }
+                                            else
+                                            {
+                                                <span>只列出已發布係數；有效期間與單位會在儲存時再次檢查。</span>
+                                            }
+                                        </p>
+                                    </div>
+                                    <div class="lifecycle-field">
+                                        <label class="form-label" for="allocation-@stageSection.Slug">分配比例（0～1）</label>
+                                        <input class="form-control" id="allocation-@stageSection.Slug" name="allocationFactor" type="number" min="0.000000000000001" max="1" step="any" value="1" required />
+                                    </div>
+                                    @{
+                                        var editingQuality = Model.EditingActivity?.QualityAssessmentJson is { } qualityJson
+                                            ? System.Text.Json.JsonSerializer.Deserialize<CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment>(qualityJson) : null;
+                                    }
+                                    <fieldset class="lifecycle-field lifecycle-field--wide">
+                                        <legend class="h6">結構化資料品質與不確定度（選填；五個面向 1＝最佳、5＝最差，全部「未評估」表示不填）</legend>
+                                        <div class="row g-2">
+                                            @foreach (var (field, label, current) in new[] { ("Reliability", "可靠度", editingQuality?.Reliability), ("Completeness", "完整性", editingQuality?.Completeness), ("Temporal", "時間代表性", editingQuality?.Temporal), ("Geographical", "地理代表性", editingQuality?.Geographical), ("Technological", "技術代表性", editingQuality?.Technological) })
+                                            {
+                                                <div class="col-md-2">
+                                                    <label class="form-label" for="dq-@field-@stageSection.Slug">@label</label>
+                                                    <select class="form-select" id="dq-@field-@stageSection.Slug" name="qualityAssessment.@field">
+                                                        <option value="0">未評估</option>
+                                                        @for (var score = 1; score <= 5; score++) { <option value="@score" selected="@(current == score)">@score</option> }
+                                                    </select>
+                                                </div>
+                                            }
+                                            <div class="col-md-2">
+                                                <label class="form-label" for="dq-category-@stageSection.Slug">資料類別</label>
+                                                <select class="form-select" id="dq-category-@stageSection.Slug" name="qualityAssessment.Category">
+                                                    @foreach (var (category, label) in new[] { ("Measured", "量測"), ("Calculated", "計算"), ("SupplierSpecific", "供應商特定"), ("Estimated", "估算"), ("Proxy", "替代資料") })
+                                                    {
+                                                        <option value="@category" selected="@(editingQuality?.Category.ToString() == category)">@label</option>
+                                                    }
+                                                </select>
+                                            </div>
+                                            <div class="col-md-3"><label class="form-label" for="dq-ua-@stageSection.Slug">活動量相對不確定度（0～1）</label><input class="form-control" id="dq-ua-@stageSection.Slug" name="qualityAssessment.ActivityUncertainty" type="number" step="any" min="0" max="1" value="@editingQuality?.ActivityUncertainty" /></div>
+                                            <div class="col-md-3"><label class="form-label" for="dq-uf-@stageSection.Slug">係數相對不確定度（0～1）</label><input class="form-control" id="dq-uf-@stageSection.Slug" name="qualityAssessment.FactorUncertainty" type="number" step="any" min="0" max="1" value="@editingQuality?.FactorUncertainty" /></div>
+                                        </div>
+                                    </fieldset>
+                                    @if (Model.AllocationPoolOptions.Count > 0)
+                                    {
+                                        <div class="lifecycle-field">
+                                            <label class="form-label" for="pool-@stageSection.Slug">或套用分配池（以本產品比例取代上方數值）</label>
+                                            <select class="form-select" id="pool-@stageSection.Slug" name="allocationPoolId">
+                                                <option value="">不使用分配池</option>
+                                                @foreach (var pool in Model.AllocationPoolOptions)
+                                                {
+                                                    <option value="@pool.Id" selected="@(Model.EditingActivity?.AllocationPoolId == pool.Id)">@pool.Name 第 @pool.Version 版（@pool.Method，本產品 @pool.Share.ToString("0.###############")）</option>
+                                                }
+                                            </select>
+                                        </div>
+                                    }
+                                    <div class="lifecycle-field">
+                                        <label class="form-label" for="quality-@stageSection.Slug">資料品質</label>
+                                        <select class="form-select" id="quality-@stageSection.Slug" name="dataQuality" required>
+                                            <option value="primary">一級數據</option>
+                                            <option value="secondary-reviewed">經審查二級數據</option>
+                                            <option value="estimated">估算數據</option>
+                                        </select>
+                                    </div>
+                                    <div class="lifecycle-field lifecycle-field--wide">
+                                        <div class="form-check">
+                                            <input class="form-check-input" id="estimated-@stageSection.Slug" name="isEstimated" type="checkbox" value="true" />
+                                            <label class="form-check-label" for="estimated-@stageSection.Slug">此筆為估算或替代資料</label>
+                                        </div>
+                                        <label class="form-label mt-2" for="reason-@stageSection.Slug">估算／替代資料理由</label>
+                                        <textarea class="form-control" id="reason-@stageSection.Slug" name="activityEstimationReason" maxlength="4000"></textarea>
+                                    </div>
+                                    <div class="lifecycle-field lifecycle-field--wide lifecycle-formula-preview">
+                                        <strong>本筆係數計算</strong>
+                                        <output data-emission-preview>輸入活動量並選擇係數後顯示計算式。</output>
+                                    </div>
+                                </div>
+                                <button class="btn btn-primary mt-3" type="submit" disabled="@(!hasSelectableFactors)">@(Model.EditingActivity is null ? "儲存活動" : "儲存更正")</button>
+                                </fieldset>
+                                @if (Model.EditingActivity is not null)
+                                {
+                                    <a class="btn btn-link" asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId">取消更正</a>
+                                }
+                            </form>
+                            <a class="btn btn-sm btn-link" asp-page="/Import" asp-route-projectVersionId="@Model.ProjectVersionId">批次匯入活動（CSV／XLSX）</a>
+                            <a class="btn btn-sm btn-link" asp-page="/Allocation">共用資源分配池</a>
+                            <a class="btn btn-sm btn-link" asp-page="/TransportChains" asp-route-projectVersionId="@Model.ProjectVersionId">多段運輸鏈</a>
+                            <a class="btn btn-sm btn-link" asp-page="/Quality" asp-route-projectVersionId="@Model.ProjectVersionId">資料品質與不確定度</a>
+
+                            <div class="lifecycle-saved-data">
+                                <h4>已儲存的@(InventoryDisplayNames.Stage(stageSection.Stage))資料</h4>
+                                @if (stageActivities.Length == 0)
+                                {
+                                    <p class="workspace-empty">尚未儲存此階段活動。</p>
+                                }
+                                else
+                                {
+                                    <ul class="workspace-records">
+                                        @foreach (var activity in stageActivities)
+                                        {
+                                            var activityEvidence = Model.EvidenceFiles.Where(item => item.TargetId == activity.Id).ToArray();
+                                            factorsById.TryGetValue(activity.FactorVersionId, out var activityFactor);
+                                            <li>
+                                                <strong>@activity.Name</strong>
+                                                <span>@InventoryDisplayNames.ActivityKind(Enum.Parse<ActivityDataKind>(activity.ActivityKind))／@activity.CanonicalValue @activity.CanonicalUnitCode／分配 @activity.AllocationFactor</span>
+                                                @if (activityFactor is not null)
+                                                {
+                                                    var emissions = ActivityEmissionFormula.Calculate(activity.CanonicalValue, activityFactor.Value, activity.AllocationFactor);
+                                                    <span class="lifecycle-calculation">係數：@activityFactor.Name／@activityFactor.Value kgCO2e／@activityFactor.DenominatorUnitCode／@activityFactor.SourceDatasetVersion</span>
+                                                    <span class="lifecycle-calculation">計算：@activity.CanonicalValue × @activityFactor.Value × @activity.AllocationFactor = <strong>@emissions kgCO2e</strong></span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-danger">此筆引用的係數版本不存在，無法計算。</span>
+                                                }
+                                                @if (Model.CanEditInventory)
+                                                {
+                                                    <div class="record-actions">
+                                                        <a class="btn btn-sm btn-outline-primary" asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId" asp-route-activityId="@activity.Id" asp-fragment="activity-editor">更正活動</a>
+                                                        <form method="post" asp-page-handler="RemoveActivity" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId" preserve-input-for="RemoveActivity-@activity.Id">
+                                                            <input type="hidden" name="activityId" value="@activity.Id" />
+                                                            <button class="btn btn-sm btn-outline-danger" type="submit">停用此筆</button>
+                                                        </form>
+                                                    </div>
+                                                    <small class="text-muted">停用後不再納入新計算；原始資料、佐證與舊計算保留。</small>
+                                                }
+                                                @if (activityEvidence.Length > 0)
+                                                {
+                                                    <ul class="evidence-list" data-evidence-count="@activityEvidence.Length">
+                                                        @foreach (var evidence in activityEvidence)
+                                                        {
+                                                            <li>
+                                                                <span>佐證：@evidence.OriginalFileName／@InventoryDisplayNames.EvidenceCategory(evidence.Category)／第 @evidence.VersionNumber 版／@ScanStatusName(evidence.ScanStatus)</span>
+                                                                <details class="technical-details"><summary>佐證 SHA-256</summary><code>@evidence.Sha256</code></details>
+                                                            </li>
+                                                        }
+                                                    </ul>
+                                                }
+                                                @if (Model.CanEditInventory)
+                                                {
+                                                    <form method="post" enctype="multipart/form-data" asp-page-handler="UploadEvidence" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId" preserve-input-for="UploadEvidence-@activity.Id">
+                                                        <input type="hidden" name="activityDataId" value="@activity.Id" />
+                                                        <label class="form-label" for="evidence-category-@activity.Id">佐證類別</label>
+                                                        <select class="form-select" id="evidence-category-@activity.Id" name="evidenceCategory" required>
+                                                            @foreach (var category in CarbonFootprint.Domain.Modules.Evidence.EvidenceCategories.All)
+                                                            {
+                                                                <option value="@category">@InventoryDisplayNames.EvidenceCategory(category)</option>
+                                                            }
+                                                        </select>
+                                                        <label class="form-label" for="evidence-@activity.Id">@(activityEvidence.Length == 0 ? "佐證檔案" : "新增另一份佐證檔案")</label>
+                                                        <input class="form-control" type="file" id="evidence-@activity.Id" name="evidenceFile" required />
+                                                        <button class="btn btn-sm btn-outline-primary mt-1" type="submit">掃描並上傳</button>
+                                                    </form>
+                                                }
+                                                <a class="btn btn-sm btn-link" asp-page="/Evidence" asp-route-targetType="Activity" asp-route-targetId="@activity.Id">管理佐證（下載、更換、連結既有文件）</a>
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                            </div>
+                        </section>
+                    }
+                </div>
+                }
+                else
+                {
+                    <p class="workspace-empty">尚未建立盤查版本，請先完成 02–04 的分頁設定。</p>
+                }
+            </div>
+        </section>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

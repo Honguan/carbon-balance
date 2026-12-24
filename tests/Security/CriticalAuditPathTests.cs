@@ -8,7 +8,9 @@ public sealed class CriticalAuditPathTests
     public void EveryWorkspaceMutationRetainsAuditRoutingBeforePersistence()
     {
         var root = RepositoryRoot();
-        var source = File.ReadAllText(Path.Combine(root, "src/CarbonFootprint.Web/Pages/Workspace.cshtml.cs"));
+        var source = string.Join('\n', Directory.EnumerateFiles(Path.Combine(root, "src/CarbonFootprint.Web/Pages"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => Path.GetFileName(file).StartsWith("Workspace", StringComparison.Ordinal) || Path.GetFileName(Path.GetDirectoryName(file)) == "Workspace")
+            .Select(File.ReadAllText));
         var methods = Regex.Matches(source, @"public async Task<IActionResult> (OnPost\w+Async)\(");
         var mutations = new List<string>();
         for (var index = 0; index < methods.Count; index++)
@@ -16,7 +18,7 @@ public sealed class CriticalAuditPathTests
             var end = index + 1 < methods.Count ? methods[index + 1].Index : source.IndexOf("private async", methods[index].Index, StringComparison.Ordinal);
             if (end < 0) end = source.Length;
             var body = source[methods[index].Index..end];
-            var saveIndexes = new[] { "_dbContext.SaveChangesAsync", "SaveOrRejectStaleAsync(" }
+            var saveIndexes = new[] { "Db.SaveChangesAsync", "SaveOrRejectStaleAsync(" }
                 .Select(marker => body.IndexOf(marker, StringComparison.Ordinal)).Where(position => position >= 0).ToArray();
             if (saveIndexes.Length == 0) continue;
             mutations.Add(methods[index].Groups[1].Value);

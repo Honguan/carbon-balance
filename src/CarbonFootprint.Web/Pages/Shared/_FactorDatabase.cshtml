@@ -1,4 +1,4 @@
-@model CarbonFootprint.Web.Pages.WorkspaceModel
+@model CarbonFootprint.Web.Pages.WorkspaceFactorsModel
 @using CarbonFootprint.Domain.Modules.Factors
 
 <section class="card h-100 workspace-card" id="factor-database">
@@ -130,7 +130,7 @@
                     <button class="btn btn-outline-primary" type="submit">查詢</button>
                 </div>
             </form>
-            <p class="workspace-select-help">共 @Model.FactorTotal 筆，第 @Model.FactorPage／@Model.FactorPageCount 頁（每頁 @WorkspaceModel.FactorPageSize 筆）。</p>
+            <p class="workspace-select-help">共 @Model.FactorTotal 筆，第 @Model.FactorPage／@Model.FactorPageCount 頁（每頁 @WorkspaceFactorsModel.FactorPageSize 筆）。</p>
             <ul class="workspace-records" data-factor-list>
                 @foreach (var factor in Model.Factors)
                 {
