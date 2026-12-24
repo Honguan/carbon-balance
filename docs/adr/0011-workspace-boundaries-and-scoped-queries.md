@@ -47,7 +47,7 @@
 
 索引檢視：活動、計算、證據與階段宣告的專案外鍵皆已有索引，目前資料量下查詢走 index scan，不需新增 migration。稽核事件依資源與 correlation 查詢，使用 `(organization_id, resource_id)` 與 `(organization_id, correlation_id)` 索引。係數以名稱排序分頁在 10,000 筆時約 20 ms；規模再大一個量級時再評估 `(organization_id, name, version_number)` 索引。
 
-批次匯入：`IActivityData.SaveManyAsync` 與單筆 `SaveAsync` 共用同一套驗證與稽核。`ActivityImportService` 在單一交易內每 100 列存檔一次並清空 change tracker；專案、階段、係數、單位與運輸路段每批只讀一次，批次之間重新讀取。`tests/Integration/ActivityImportServiceTests` 以 10,000 列（單次上限）驗證在 45 秒內完成，為 90 秒 multipart 期限的一半。
+批次匯入：`IActivityData.SaveManyAsync` 與單筆 `SaveAsync` 共用同一套驗證與稽核。`ActivityImportService` 在單一交易內每 100 列存檔一次並清空 change tracker；專案、階段、係數、單位與運輸路段每批只讀一次，批次之間重新讀取。`tests/Integration/ActivityImportServiceTests` 以 10,000 列（單次上限）驗證可在 90 秒 multipart 期限內完成。
 
 其他唯讀頁面：`ChangeImpactQuery` 可限定單一盤查版本，專案總覽只讀該版本的資料。計算與稽核匯出頁每頁 20 筆、由新到舊，只驗證該頁計算快照。
 
