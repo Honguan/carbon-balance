@@ -1,0 +1,30 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Internal.LoginWith2faModel
+@{
+    ViewData["Title"] = "兩步驟驗證";
+    ViewData["BodyClass"] = "auth-page";
+}
+
+<section class="account-card auth-card" aria-labelledby="account-title">
+    <h1 id="account-title">兩步驟驗證</h1>
+    <p class="auth-card__intro">開啟手機上的驗證器 App，輸入「碳衡」目前顯示的 6 位數字。</p>
+    <form method="post" class="auth-form" asp-route-returnUrl="@Model.ReturnUrl" novalidate>
+        <input asp-for="RememberMe" type="hidden" />
+        <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+        <div class="field-group">
+            <label asp-for="Input.TwoFactorCode">驗證碼</label>
+            <div class="field-control">
+                <input asp-for="Input.TwoFactorCode" inputmode="numeric" autocomplete="one-time-code" autofocus />
+            </div>
+            <span asp-validation-for="Input.TwoFactorCode" class="field-error"></span>
+        </div>
+        <label class="remember-check">
+            <input asp-for="Input.RememberMachine" />
+            <span>記住這台裝置</span>
+        </label>
+        <p class="field-help">記住後，下次登入不需驗證碼，但該次登入無法執行計算與送審。</p>
+        <button type="submit" class="btn-carbon btn-carbon--wide">驗證並登入</button>
+    </form>
+    <p class="account-card__alt">手機不在身邊？<a asp-page="./LoginWithRecoveryCode" asp-route-returnUrl="@Model.ReturnUrl">改用復原碼登入</a></p>
+    <a class="auth-back" href="/Identity/Account/Login">← 返回登入</a>
+</section>

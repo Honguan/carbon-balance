@@ -1,0 +1,26 @@
+@{
+    var current = ViewContext.RouteData.Values["page"]?.ToString()?.Split('/').Last();
+    var section = current switch
+    {
+        "SetPassword" => "ChangePassword",
+        "DeletePersonalData" => "PersonalData",
+        "EnableAuthenticator" or "ShowRecoveryCodes" or "GenerateRecoveryCodes" or "Disable2fa" or "ResetAuthenticator"
+            => "TwoFactorAuthentication",
+        _ => current
+    };
+    (string Page, string Text)[] links =
+    [
+        ("TwoFactorAuthentication", "兩步驟驗證"),
+        ("Index", "帳號資料"),
+        ("Email", "Email"),
+        ("ChangePassword", "密碼"),
+        ("PersonalData", "個人資料")
+    ];
+}
+
+<nav class="account-manage__nav" aria-label="帳號設定">
+    @foreach (var link in links)
+    {
+        <a href="/Identity/Account/Manage/@link.Page" aria-current="@(section == link.Page ? "page" : null)">@link.Text</a>
+    }
+</nav>

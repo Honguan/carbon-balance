@@ -120,9 +120,16 @@ builder.Services.AddScoped<IAuthorizationHandler, OrganizationPermissionHandler>
 builder.Services.AddScoped<CarbonFootprint.Application.Operations.IOperationAuthorizer, OperationAuthorizer>();
 builder.Services.AddScoped<IAuthorizationHandler, MfaEnabledHandler>();
 builder.Services.AddScoped<RefreshAuthenticatorSessionFilter>();
-builder.Services.AddRazorPages(options => options.Conventions.AddAreaPageApplicationModelConvention(
-    "Identity", "/Account/Manage/EnableAuthenticator",
-    model => model.Filters.Add(new ServiceFilterAttribute(typeof(RefreshAuthenticatorSessionFilter)))));
+builder.Services.AddScoped<IdentityErrorDescriber, ZhTwIdentityErrorDescriber>();
+builder.Services.AddRazorPages(options =>
+{
+    options.Conventions.AddAreaPageApplicationModelConvention(
+        "Identity", "/Account/Manage/EnableAuthenticator",
+        model => model.Filters.Add(new ServiceFilterAttribute(typeof(RefreshAuthenticatorSessionFilter))));
+    options.Conventions.AddAreaFolderApplicationModelConvention(
+        "Identity", "/Account",
+        model => model.Filters.Add(new IdentityTextPageFilter()));
+});
 builder.Services.AddProblemDetails();
 var dataProtectionPath = builder.Configuration["DataProtection:KeyPath"];
 if (!string.IsNullOrWhiteSpace(dataProtectionPath))

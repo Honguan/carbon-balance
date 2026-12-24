@@ -1,0 +1,36 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Manage.Internal.EnableAuthenticatorModel
+@{
+    ViewData["Title"] = "設定驗證器";
+}
+
+<h1>@ViewData["Title"]</h1>
+@{
+    // The issuer is the account label shown inside the authenticator app.
+    var uri = Model.AuthenticatorUri!.Replace("Microsoft.AspNetCore.Identity.UI", Uri.EscapeDataString("碳衡"));
+    using var generator = new QRCoder.QRCodeGenerator();
+    using var data = generator.CreateQrCode(uri, QRCoder.QRCodeGenerator.ECCLevel.M);
+    var qrCode = new QRCoder.SvgQRCode(data).GetGraphic(
+        4, "#000000", "#ffffff", sizingMode: QRCoder.SvgQRCode.SizingMode.ViewBoxAttribute);
+}
+
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+<ol class="account-steps">
+    <li>在手機安裝驗證器 App（例如 Google Authenticator 或 Microsoft Authenticator）。</li>
+    <li>
+        在 App 按「新增」，掃描下方 QR code。
+        <div class="account-qr" role="img" aria-label="驗證器設定 QR code">@Html.Raw(qrCode)</div>
+        <p>無法掃描時，改為手動輸入金鑰（時間制）：</p>
+        <p class="account-key"><kbd>@Model.SharedKey</kbd></p>
+    </li>
+    <li>
+        輸入 App 顯示的 6 位數字。
+        <form method="post" novalidate>
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+            <label asp-for="Input.Code" class="form-label">驗證碼</label>
+            <input asp-for="Input.Code" class="form-control account-code" inputmode="numeric" autocomplete="one-time-code" autofocus />
+            <span asp-validation-for="Input.Code" class="text-danger d-block"></span>
+            <button type="submit" class="btn btn-success mt-3">驗證並啟用</button>
+        </form>
+    </li>
+</ol>

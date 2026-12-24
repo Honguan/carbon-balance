@@ -1,0 +1,43 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Manage.Internal.TwoFactorAuthenticationModel
+@{
+    ViewData["Title"] = "兩步驟驗證";
+}
+
+<h1>@ViewData["Title"]</h1>
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+@if (Model.Is2faEnabled)
+{
+    <p><strong>狀態：已啟用。</strong>登入時需輸入驗證器的 6 位數字。</p>
+    if (Model.RecoveryCodesLeft <= 3)
+    {
+        <div class="alert alert-warning" role="alert">復原碼只剩 @Model.RecoveryCodesLeft 組，請<a href="/Identity/Account/Manage/GenerateRecoveryCodes">產生新的復原碼</a>。</div>
+    }
+    else
+    {
+        <p>剩餘復原碼：@Model.RecoveryCodesLeft 組。</p>
+    }
+    if (Model.IsMachineRemembered)
+    {
+        <form method="post" class="mb-3">
+            <p>這台裝置已被記住，登入時不會要求驗證碼，因此無法執行計算與送審。</p>
+            <button type="submit" class="btn btn-success">忘記這台裝置</button>
+        </form>
+    }
+    <div class="account-actions">
+        <a class="btn btn-outline-secondary" href="/Identity/Account/Manage/GenerateRecoveryCodes">產生新的復原碼</a>
+        <a class="btn btn-outline-danger" href="/Identity/Account/Manage/Disable2fa">停用兩步驟驗證</a>
+    </div>
+}
+else
+{
+    <p><strong>狀態：尚未啟用。</strong>計算與送審等操作必須先啟用兩步驟驗證。需要一支裝有驗證器 App（例如 Google Authenticator、Microsoft Authenticator）的手機。</p>
+}
+<h2>驗證器 App</h2>
+<div class="account-actions">
+    <a class="btn @(Model.Is2faEnabled ? "btn-outline-secondary" : "btn-success")" href="/Identity/Account/Manage/EnableAuthenticator">@(Model.HasAuthenticator ? "設定驗證器" : "加入驗證器")</a>
+    @if (Model.HasAuthenticator)
+    {
+        <a class="btn btn-outline-secondary" href="/Identity/Account/Manage/ResetAuthenticator">重設驗證器金鑰</a>
+    }
+</div>

@@ -1,0 +1,12 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Manage.Internal.Disable2faModel
+@{
+    ViewData["Title"] = "停用兩步驟驗證";
+}
+
+<h1>@ViewData["Title"]</h1>
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+<div class="alert alert-warning" role="alert">停用後無法執行計算與送審，直到重新啟用。停用不會更換驗證器金鑰；若要更換，請改用<a href="/Identity/Account/Manage/ResetAuthenticator">重設驗證器金鑰</a>。</div>
+<form method="post">
+    <button type="submit" class="btn btn-danger">停用兩步驟驗證</button>
+</form>

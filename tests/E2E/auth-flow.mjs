@@ -26,7 +26,7 @@ async function completeTotpLogin(page, sharedKey, testInvalidCode = false) {
         await codeInput.fill(currentCode === "000000" ? "111111" : "000000");
         await page.locator("form button[type=submit]").click();
         await expectUrl(page, "/Identity/Account/LoginWith2fa", "Invalid TOTP escaped the challenge");
-        await page.getByText(/Invalid authenticator code/i).waitFor({ state: "visible" });
+        await page.getByText("驗證碼不正確。", { exact: false }).waitFor({ state: "visible" });
         await page.goto(`${baseUrl}/Identity/Account/LoginWith2fa?returnUrl=%2FWorkspace`, { waitUntil: "domcontentloaded" });
     }
     await codeInput.fill(totp(sharedKey));
@@ -326,7 +326,7 @@ try {
     await expectUrl(staleEnrollmentPage, "/Identity/Account/Login", "Authenticator key generation did not invalidate the pre-change session");
     await staleEnrollmentContext.close();
     await page.locator('input[name="Input.Code"]').fill(totp(sharedKey));
-    await page.getByRole("button", { name: "Verify", exact: true }).click();
+    await page.getByRole("button", { name: "驗證並啟用", exact: true }).click();
     await expectUrl(page, "/Identity/Account/Manage/ShowRecoveryCodes", "Authenticator enrollment did not issue recovery codes");
     let recoveryCodes = (await page.locator("code").allTextContents()).map((code) => code.trim()).filter(Boolean);
     assert(recoveryCodes.length > 0, "Authenticator enrollment did not issue recovery codes.");
@@ -392,7 +392,7 @@ try {
     await page.locator('input[name="Input.RecoveryCode"]').fill(recoveryCodes[0]);
     await page.locator("form button[type=submit]").click();
     await expectUrl(page, "/Identity/Account/LoginWithRecoveryCode", "Consumed recovery code was accepted twice");
-    await page.getByText(/Invalid recovery code/i).waitFor({ state: "visible" });
+    await page.getByText("復原碼不正確或已使用過。").waitFor({ state: "visible" });
     await page.goto(`${baseUrl}/Identity/Account/LoginWith2fa?returnUrl=%2FWorkspace`, { waitUntil: "domcontentloaded" });
     await page.locator('input[name="Input.TwoFactorCode"]').fill(totp(sharedKey));
     await page.locator("form button[type=submit]").click();

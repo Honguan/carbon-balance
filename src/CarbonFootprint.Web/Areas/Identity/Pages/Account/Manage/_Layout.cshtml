@@ -1,0 +1,15 @@
+@{
+    Layout = "/Pages/Shared/_Layout.cshtml";
+}
+
+<div class="account-manage">
+    <p class="account-manage__title">帳號設定</p>
+    <partial name="_ManageNav" />
+    <div class="account-manage__body">
+        @RenderBody()
+    </div>
+</div>
+
+@section Scripts {
+    @await RenderSectionAsync("Scripts", required: false)
+}
