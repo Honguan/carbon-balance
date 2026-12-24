@@ -17,6 +17,7 @@ public sealed class FormulaGovernanceService(CarbonFootprintDbContext db, IOpera
     public async Task<OperationResult> DraftAsync(OperationContext context, FormulaDraftInput input, CancellationToken cancellationToken)
     {
         if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.ManageFactors, requireMfa: false)) return OperationResult.Forbidden;
+        if (input.Inputs.Any(item => item is null) || input.TestCases.Any(item => item is null)) return Invalid("輸入與手算案例不可為空值。");
         ManagedFormulaRecord? previous = null;
         if (input.SupersedesId is { } supersedesId)
         {
@@ -63,7 +64,7 @@ public sealed class FormulaGovernanceService(CarbonFootprintDbContext db, IOpera
             db.ChangeTracker.Clear();
             return OperationResult.Conflict;
         }
-        return OperationResult.Success($"公式「{formula.Name}」第 {version} 版已通過手算案例並存為草稿，待其他成員審查。");
+        return OperationResult.Success($"公式「{formula.Name}」第 {version} 版已通過手算案例並存為草稿，待其他成員審查。", resourceId: formula.Id);
     }
 
     public async Task<OperationResult> ReviewAsync(

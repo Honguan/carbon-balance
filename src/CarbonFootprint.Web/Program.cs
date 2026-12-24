@@ -7,6 +7,7 @@ using CarbonFootprint.Infrastructure.Evidence;
 using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Identity;
 using CarbonFootprint.Infrastructure.Persistence;
+using CarbonFootprint.Web.Api;
 using CarbonFootprint.Web.Security;
 using CarbonFootprint.Web.Services;
 using Microsoft.AspNetCore.Authentication;
@@ -137,6 +138,12 @@ builder.Services.AddRazorPages(options =>
         model => model.Filters.Add(new IdentityTextPageFilter()));
 });
 builder.Services.AddProblemDetails();
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false));
+    options.SerializerOptions.RespectNullableAnnotations = true;
+    options.SerializerOptions.RespectRequiredConstructorParameters = true;
+});
 var dataProtectionPath = builder.Configuration["DataProtection:KeyPath"];
 if (!string.IsNullOrWhiteSpace(dataProtectionPath))
 {
@@ -508,6 +515,7 @@ app.MapHealthChecks("/health/ready", new()
     }, context.RequestAborted)
 });
 app.MapRazorPages().WithStaticAssets();
+app.MapGovernanceApi();
 app.Run();
 
 public partial class Program;
