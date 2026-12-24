@@ -38,6 +38,10 @@ public abstract class WorkspacePageModel(WorkspaceShell shell, string section) :
     [BindProperty(SupportsGet = true)]
     public Guid? ProjectVersionId { get; set; }
 
+    /// <summary>Product name filter of the project picker.</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? ProjectQuery { get; set; }
+
     [TempData]
     public string? StatusMessage { get; set; }
 
@@ -97,7 +101,7 @@ public abstract class WorkspacePageModel(WorkspaceShell shell, string section) :
         CanEditData = await IsAllowedAsync(OrganizationPermission.EditInventory);
         CanManageOrganization = await IsAllowedAsync(OrganizationPermission.ManageOrganization);
 
-        var picker = await new WorkspaceQueries(Db).ListProjectsAsync(ProjectVersionId, cancellationToken);
+        var picker = await new WorkspaceQueries(Db).ListProjectsAsync(ProjectVersionId, ProjectQuery, cancellationToken);
         InventoryProjectTotal = picker.Total;
         InventoryProjects = picker.Projects;
         if (SelectedProject is null)

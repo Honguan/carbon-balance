@@ -42,6 +42,17 @@ else
         </div>
         @if (Model.InventoryProjects.Count > 0)
         {
+            <div class="d-flex flex-column flex-grow-1 gap-2">
+            @if (Model.InventoryProjectTotal > CarbonFootprint.Web.Services.WorkspaceQueries.MaxListedProjects)
+            {
+                <form method="get" asp-page="/Workspace" asp-route-section="@Model.Section" asp-route-stage="@Model.Stage" class="workspace-project-picker" role="search">
+                    <input type="hidden" name="projectVersionId" value="@Model.ProjectVersionId" />
+                    <label class="form-label" for="projectQuery">依產品名稱查詢盤查版本</label>
+                    <input class="form-control" id="projectQuery" name="projectQuery" value="@Model.ProjectQuery" type="search" maxlength="100" />
+                    <button class="btn btn-outline-primary" type="submit">查詢</button>
+                </form>
+                <p class="workspace-select-help mb-0" role="status">列出 @Model.InventoryProjects.Count 筆／共 @Model.InventoryProjectTotal 筆盤查版本。</p>
+            }
             <form method="get" asp-page="/Workspace" asp-route-section="@Model.Section" asp-route-stage="@Model.Stage" class="workspace-project-picker">
                 <label class="form-label" for="projectVersionId">目前盤查版本</label>
                 <select class="form-select" id="projectVersionId" name="projectVersionId" data-auto-submit-select>
@@ -52,6 +63,7 @@ else
                 </select>
                 <button class="btn btn-outline-primary" type="submit">切換</button>
             </form>
+            </div>
         }
         @if (selectedInventory is not null)
         {

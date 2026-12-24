@@ -10,6 +10,7 @@
     var selectedPcr = Model.SelectedPcr;
     var factorsById = Model.ReferencedFactors;
     var hasSelectableFactors = Model.SelectableFactors.Count > 0;
+    var searchingFactors = !string.IsNullOrWhiteSpace(Model.FactorQuery);
     string ScanStatusName(string status) => status switch
     {
         "Pending" => "掃描中",
@@ -87,7 +88,19 @@
                             {
                                 <p class="alert alert-secondary">目前為唯讀：需要編輯權限，且盤查須為草稿或退回補正狀態。</p>
                             }
-                            <form method="post" asp-page-handler="AddActivity" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId" id="activity-editor" data-emission-form preserve-input-for="AddActivity-@stageSection.Slug" preserve-input-editing="@(Model.EditingActivity is not null)">
+                            <form method="get" asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-fragment="factor-query-@stageSection.Slug" class="mb-3" role="search">
+                                <input type="hidden" name="projectVersionId" value="@Model.ProjectVersionId" />
+                                @if (Model.EditingActivity is not null)
+                                {
+                                    <input type="hidden" name="activityId" value="@Model.EditingActivity.Id" />
+                                }
+                                <label class="form-label" for="factor-query-@stageSection.Slug">查詢已發布排放係數</label>
+                                <div class="input-group">
+                                    <input class="form-control" id="factor-query-@stageSection.Slug" name="factorQuery" value="@Model.FactorQuery" type="search" maxlength="100" placeholder="輸入名稱、單位、來源或版本" />
+                                    <button class="btn btn-outline-primary" type="submit">查詢</button>
+                                </div>
+                            </form>
+                            <form method="post" asp-page-handler="AddActivity" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId" asp-route-factorQuery="@Model.FactorQuery" id="activity-editor" data-emission-form preserve-input-for="AddActivity-@stageSection.Slug" preserve-input-editing="@(Model.EditingActivity is not null)">
                                 <fieldset disabled="@(!Model.CanEditInventory)">
                                 @if (Model.EditingActivity is not null)
                                 {
@@ -301,7 +314,7 @@
                                                placeholder="先輸入係數名稱、單位或來源查詢"
                                                data-factor-filter />
                                         <select class="form-select" id="factor-@stageSection.Slug" name="factorVersionId" required disabled="@(!hasSelectableFactors)" aria-describedby="factor-@stageSection.Slug-help" data-factor-select>
-                                            <option value="">@(hasSelectableFactors ? "請選擇已發布排放係數" : "尚無已發布排放係數")</option>
+                                            <option value="">@(hasSelectableFactors ? "請選擇已發布排放係數" : searchingFactors ? "沒有符合查詢的排放係數" : "尚無已發布排放係數")</option>
                                             @foreach (var factor in Model.SelectableFactors)
                                             {
                                                 <option value="@factor.Id"
@@ -312,12 +325,16 @@
                                                 </option>
                                             }
                                         </select>
-                                        @if (Model.SelectableFactorTotal > Model.SelectableFactors.Count)
+                                        @if (Model.SelectableFactorTotal > CarbonFootprint.Web.Services.WorkspaceQueries.MaxSelectableFactors)
                                         {
-                                            <p class="workspace-select-help">已發布係數共 @Model.SelectableFactorTotal 筆，僅列出前 @Model.SelectableFactors.Count 筆；其餘請至係數資料庫查詢。</p>
+                                            <p class="workspace-select-help">@(searchingFactors ? "符合查詢的係數" : "已發布係數")共 @Model.SelectableFactorTotal 筆，僅列出前 @CarbonFootprint.Web.Services.WorkspaceQueries.MaxSelectableFactors 筆；請以上方查詢縮小範圍。</p>
+                                        }
+                                        @if (searchingFactors && Model.SelectableFactorTotal == 0)
+                                        {
+                                            <p class="workspace-select-help" role="status">沒有符合查詢的已發布係數，請調整查詢條件。</p>
                                         }
                                         <p class="workspace-select-help" id="factor-@stageSection.Slug-help">
-                                            @if (!hasSelectableFactors)
+                                            @if (!hasSelectableFactors && !searchingFactors)
                                             {
                                                 <span>請先到 <a asp-page="/Workspace" asp-route-section="factors" asp-route-projectVersionId="@Model.ProjectVersionId">排放係數</a> 建立、審查並發布係數版本。</span>
                                             }
