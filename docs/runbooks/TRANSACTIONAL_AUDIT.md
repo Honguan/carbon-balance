@@ -22,3 +22,21 @@
 空庫／僅 legacy audit 的演練庫可降至前一 migration 再升回；一旦存在 audit-v1 事件，down migration 故意拒絕，不移除 before/after 欄位或 guard。停止寫入，將部署前備份還原到另一個隔離資料庫，核對 migration history、事件數與 hash，再按一般切換流程處理。不在唯一正式資料庫停用 trigger 清除資料。
 
 自動化測試清理僅能使用明確的隔離測試資料庫管理連線。它在自己的交易使用管理能力清除 fixture，提交後恢復保護；runtime 負向測試仍使用獨立非 owner LOGIN，不以管理清理結果代替權限驗證。
+
+## 遷移與還原演練紀錄
+
+2026-12-24，原始碼 `4f476f1`，拋棄式 `postgres:18.4` 容器（127.0.0.1:55450），主機 SDK 10.0.404 於移除 `global.json` 的原始碼副本執行；非正式等效環境。演練腳本的連線 port 取自 `-Container` 實際發布的 port。
+
+| 演練 | 指令 | 結果 |
+| --- | --- | --- |
+| Preflight | `scripts/migration-preflight.ps1 -ConnectionString <演練庫>` | PASS；模型與遷移一致 |
+| 空庫 | `scripts/empty-database-rehearsal.ps1 -Container <容器>` | PASS；41 表，bootstrap claim 0 |
+| 升級 | `scripts/migration-upgrade-rehearsal.ps1 -Container <容器>` | PASS；41 表，既有 Administrator 維持已 claim |
+| 備份／還原 | `scripts/backup.ps1 -Container <容器>`、`scripts/restore-rehearsal.ps1 -Container <容器> -BackupPath <dump>` | PASS；42 表（含 migration history）199 列逐表內容雜湊相同，其中 calculation run 1、audit 77＋1；20 個 trigger 保留，`DELETE` audit 被拒 |
+
+資料取自 `tests/E2E/auth-flow.mjs` 產生的合成盤查。以下兩項以 `dotnet ef database update <migration>` 手動執行：
+
+- 稽核前 schema（`20260907131845`）升至 `20261218095736`：複製共同欄位資料並由有效佐證連結組出 `evidence_files`，31 表 161 列升級前後內容相同；2 筆佐證的 id、object key、SHA-256、大小保留；calculation run 的 manifest SHA-256 與總量不變；audit `UPDATE` 被拒。
+- 降版最新 `GlobalFactorCatalogue` 再升回：還原庫內容與來源相同。存在全域係數時降版被拒，schema 不變。
+
+**跨多版降版不是整體交易。** 有 audit-v1 事件的還原庫直接降至 `20260907131845`，在 `TransactionalAuditContract` 被拒前，其後 8 個 migration 已逐一回復，schema 停在 `20261003115314`，佐證文件／連結與審查週期資料表已移除。回復一律使用部署前備份，不以降版跨越多個 migration。

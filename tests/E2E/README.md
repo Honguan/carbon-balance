@@ -25,3 +25,18 @@
 ```powershell
 node tests/E2E/site-interactions.mjs
 ```
+
+## 證據上傳負載
+
+僅用於拋棄式環境：腳本會暫停掃描器容器，並寫入證據。先依 `.github/workflows/pull-request.yml` 啟動 PostgreSQL、Mailpit、物件儲存、ClamAV 與應用程式，執行 `auth-flow.mjs` 產生帳號與可編輯活動；應用程式另設 `RateLimiting__PermitLimit=5000`，避免全域限流先於上傳名額。需要 Node.js 與 Docker CLI，無其他套件。
+
+```powershell
+$env:CARBON_LOAD_BASE_URL = 'http://127.0.0.1:<app port>'
+$env:CARBON_LOAD_APP_CONTAINER = '<app>'
+$env:CARBON_LOAD_DB_CONTAINER = '<postgres>'
+$env:CARBON_LOAD_SCANNER_CONTAINER = '<clamav>'
+$env:CARBON_LOAD_STORAGE_CONTAINER = '<seaweedfs>'
+node tests/E2E/evidence-upload-load.mjs
+```
+
+可選 `CARBON_LOAD_PARALLEL`（3–16，預設 16）、`CARBON_LOAD_ROUNDS`（5）、`CARBON_LOAD_MAX_MEMORY_MIB`（768）、`CARBON_LOAD_DB_USER`、`CARBON_LOAD_DB_NAME`、`CARBON_LOAD_BUCKET`。成功輸出 `EVIDENCE_UPLOAD_LOAD=PASS`。

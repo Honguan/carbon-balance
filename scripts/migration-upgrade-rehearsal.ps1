@@ -17,7 +17,11 @@ if ($LASTEXITCODE -ne 0) { throw "Unable to reset upgrade rehearsal database." }
 docker exec $Container createdb --username=$DatabaseUser $TargetDatabase
 if ($LASTEXITCODE -ne 0) { throw "Unable to create upgrade rehearsal database." }
 
-$connectionString = "Host=127.0.0.1;Port=5432;Database=$TargetDatabase;Username=$DatabaseUser;Password=$DatabasePassword;SSL Mode=Disable;GSS Encryption Mode=Disable"
+$published = docker port $Container 5432/tcp | Select-Object -First 1
+if ($LASTEXITCODE -ne 0 -or -not $published) { throw "Container $Container does not publish PostgreSQL port 5432." }
+$databasePort = ($published -split ':')[-1]
+
+$connectionString = "Host=127.0.0.1;Port=$databasePort;Database=$TargetDatabase;Username=$DatabaseUser;Password=$DatabasePassword;SSL Mode=Disable;GSS Encryption Mode=Disable"
 $env:CARBON_DB_CONNECTION = $connectionString
 $env:ConnectionStrings__Database = $connectionString
 & $dotnet ef database update $PreviousMigration --project src/CarbonFootprint.Infrastructure --startup-project src/CarbonFootprint.Web --configuration Release --no-build
