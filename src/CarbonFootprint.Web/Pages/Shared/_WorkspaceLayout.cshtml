@@ -90,26 +90,13 @@ else
 
     @if (!Model.HasVerifiedMfa)
     {
-        <p class="alert alert-info">計算、提交與管理審查作業需要雙因素驗證。<a asp-area="Identity" asp-page="/Account/Manage/TwoFactorAuthentication">設定雙因素驗證</a></p>
+        <p class="alert alert-info">計算、提交、審查與組織管理需要以兩步驟驗證登入。尚未設定者請先<a asp-area="Identity" asp-page="/Account/Manage/TwoFactorAuthentication">設定兩步驟驗證</a>；已設定者請登出後重新登入並輸入驗證碼。</p>
     }
     <div id="workspace-content" data-workspace-content>
     @if (Model.Section is "product" or "pcr" or "inventory")
     {
     <div class="row g-4">
-        <div class="col-12">
-            <section class="workspace-setup-shell" aria-labelledby="setup-heading">
-                <div class="workspace-group-heading">
-                    <span>02–04</span>
-                    <div>
-                        <h2 id="setup-heading">產品基本資料與盤查設定</h2>
-                        <p>依序建立產品、保存 PCR 規範，再設定盤查範圍；三個區塊各自儲存。</p>
-                    </div>
-                </div>
-                <div class="row g-4">
-                @RenderBody()
-                </div>
-            </section>
-        </div>
+        @RenderBody()
     </div>
     }
     else

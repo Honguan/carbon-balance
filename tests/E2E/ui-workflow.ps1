@@ -60,10 +60,9 @@ Verify "document.querySelector('#projectVersionId').value === '$projectB'" 'Retu
 # Submit an intentionally incompatible unit conversion to exercise server-side error retention.
 Browser fill '[name=sourceReference]' 'ui-retention-check' | Out-Null
 Browser fill '[name=rawValue]' '12.345678901234' | Out-Null
-Browser select '[name=rawUnitCode]' 'kg' | Out-Null
-Browser select '[name=canonicalUnitCode]' 'kWh' | Out-Null
 $factorResponse = Browser --json eval 'document.querySelector(''[data-factor-select] option[data-factor-unit="kWh"]'').value' | ConvertFrom-Json
 Browser select '[data-factor-select]' $factorResponse.data.result | Out-Null
+Browser select '[name=rawUnitCode]' 'kg' | Out-Null
 Browser click 'form[data-emission-form] button[type=submit]' | Out-Null
 Browser wait --load networkidle | Out-Null
 Browser snapshot -i | Out-Null
@@ -71,7 +70,6 @@ Verify "document.querySelector('[name=rawValue]').value === '12.345678901234' &&
 Verify "Boolean(document.querySelector('.validation-summary-errors'))" 'The incompatible unit conversion produces a visible validation error'
 
 # Correct the error and save, then replace and retire that new activity through the UI.
-Browser select '[name=canonicalUnitCode]' 'kg' | Out-Null
 Browser select '[data-factor-select]' $fixture.factorId | Out-Null
 Browser click 'form[data-emission-form] button[type=submit]' | Out-Null
 Browser wait --load networkidle | Out-Null

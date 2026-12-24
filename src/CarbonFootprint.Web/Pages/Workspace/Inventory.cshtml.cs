@@ -17,6 +17,9 @@ public sealed class WorkspaceInventoryModel(WorkspaceShell shell, IInventoryProj
 
     public bool CanReviewInventory { get; private set; }
 
+    /// <summary>True when the creation form was just submitted and is shown again with its errors.</summary>
+    public bool IsCreateFormOpen => HttpMethods.IsPost(Request.Method) && string.Equals(Request.Query["handler"], "CreateInventory", StringComparison.OrdinalIgnoreCase);
+
     public IReadOnlyList<PcrVersionRecord> SelectablePcrVersions { get; private set; } = [];
 
     public IReadOnlyList<LifecycleStageDeclarationRecord> StageDeclarations { get; private set; } = [];
@@ -54,13 +57,11 @@ public sealed class WorkspaceInventoryModel(WorkspaceShell shell, IInventoryProj
             cancellationToken, inventoryProjectVersionId);
 
     public async Task<IActionResult> OnPostSetStageApplicabilityAsync(
-        Guid stageDeclarationId,
-        bool isApplicable,
-        string reason,
-        uint rowVersion,
+        Guid inventoryProjectVersionId,
+        StageApplicabilityInput[] stages,
         CancellationToken cancellationToken) =>
         await CompleteAsync(await inventories.SetStageApplicabilityAsync(
-            Operation(), stageDeclarationId, isApplicable, reason, rowVersion, cancellationToken), cancellationToken);
+            Operation(), inventoryProjectVersionId, stages, cancellationToken), cancellationToken, inventoryProjectVersionId);
 
     public async Task<IActionResult> OnPostReviewInventoryAsync(
         Guid inventoryProjectVersionId,
@@ -77,7 +78,7 @@ public sealed class WorkspaceInventoryModel(WorkspaceShell shell, IInventoryProj
         CanReviewInventory = await IsAllowedAsync(OrganizationPermission.ReviewInventory);
         var queries = new WorkspaceQueries(Db);
         SelectablePcrVersions = (await queries.LoadPcrCatalogueAsync(cancellationToken)).Selectable;
-        Units = await queries.ListUnitsAsync(ProjectVersionId, cancellationToken);
+        Units = await queries.ListUnitsAsync(projectId: null, cancellationToken);
         if (ProjectVersionId is { } projectId)
         {
             StageDeclarations = await Db.LifecycleStageDeclarations.AsNoTracking()

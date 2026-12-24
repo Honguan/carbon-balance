@@ -35,24 +35,24 @@
             <span class="workspace-step">07</span>
             <div>
                 <h2 class="h4">凍結盤查輸入並建立計算版本</h2>
-                <p>五個階段各至少需要一筆活動數據，且標準單位須符合所選係數分母。</p>
+                <p>每個適用階段至少要有一筆活動數據；每次計算都保留為獨立版本。</p>
             </div>
         </div>
         @if (Model.InventoryProjects.Count > 0)
         {
         <form method="post" asp-page-handler="Calculate" asp-route-projectVersionId="@Model.ProjectVersionId" preserve-input-for="Calculate" asp-route-section="calculation">
             <input type="hidden" name="inventoryProjectVersionId" value="@Model.ProjectVersionId" />
-            <button class="btn btn-success mt-3" type="submit" disabled="@(!Model.CanCalculate)">凍結輸入並計算</button>
+            <button class="btn btn-success mt-3" type="submit" disabled="@(Model.CalculateBlocker is not null)">凍結輸入並計算</button>
         </form>
-        @if (!Model.CanCalculate)
+        @if (Model.CalculateBlocker is { } blocker)
         {
-            <p class="workspace-help mt-2">需要計算權限，且盤查須為草稿或退回補正狀態。</p>
+            <p class="workspace-help mt-2" id="calculate-blocker">目前無法計算：@blocker</p>
         }
         @if (selectedPcr is not null)
         {
             <div class="workspace-subpanel mt-3">
                 <h3 class="h6">本次 PCR 計算與報告規則</h3>
-                <p>截斷門檻：@selectedPcr.CutoffThresholdPercent%（排除項目須在盤查中明確揭露）</p>
+                <p>截斷門檻：@InventoryDisplayNames.Amount(selectedPcr.CutoffThresholdPercent)%（排除項目須在盤查中明確揭露）</p>
                 <p>報告四捨五入：小數 @selectedPcr.RoundingDecimalPlaces 位；內部計算保留原始精度。</p>
                 <p>報告要求：@selectedPcr.ReportingRequirements</p>
             </div>
@@ -69,7 +69,7 @@
         }
         else
         {
-            <p class="workspace-empty">尚未建立盤查版本，請先完成 02–04 的分頁設定。</p>
+            <p class="workspace-empty">尚未建立盤查版本，請依序完成<a asp-page="/Workspace" asp-route-section="product">產品資料</a>、<a asp-page="/Workspace" asp-route-section="pcr">PCR 規範</a>與<a asp-page="/Workspace" asp-route-section="inventory">盤查範圍</a>。</p>
         }
     </div>
 </section>
@@ -127,8 +127,8 @@
                     {
                         <tr>
                             <td>@InventoryDisplayNames.Stage((LifecycleStage)line.LifecycleStage)</td>
-                            <td>@line.CanonicalActivityValue @line.ActivityUnitCode</td>
-                            <td>@line.FactorValue @line.FactorUnit</td>
+                            <td>@InventoryDisplayNames.Amount(line.CanonicalActivityValue) @line.ActivityUnitCode</td>
+                            <td>@InventoryDisplayNames.Amount(line.FactorValue) @line.FactorUnit</td>
                             <td>@FormulaName(line.ActivityAmountFormulaId)<br />@FormulaName(line.FormulaId)</td>
                             <td>@FormatReportingDecimal(line.Emissions) @line.EmissionsUnitCode</td>
                         </tr>
@@ -156,7 +156,7 @@
         <ul class="workspace-records">
             @if (Model.InventoryProjects.Count == 0)
             {
-                <li class="workspace-empty">尚未建立盤查版本，請先完成 02–04 基本資料設定。</li>
+                <li class="workspace-empty">尚未建立盤查版本，請先建立盤查範圍。</li>
             }
             else
             {
@@ -189,9 +189,8 @@
                                                 @foreach (var finding in group)
                                                 {
                                                     <li data-readiness-code="@finding.Code">
-                                                        <strong>[@InventoryDisplayNames.ReadinessSeverity(finding.Severity)] @finding.Code</strong>
-                                                        @finding.Message
-                                                        <span class="workspace-help">處理方式：@finding.Remediation@(string.IsNullOrWhiteSpace(finding.Owner) ? "" : $"｜資料負責：{finding.Owner}")</span>
+                                                        <strong>[@InventoryDisplayNames.ReadinessSeverity(finding.Severity)] @finding.Message</strong>
+                                                        <span class="workspace-help">處理方式：@finding.Remediation@(string.IsNullOrWhiteSpace(finding.Owner) ? "" : $"｜資料負責：{finding.Owner}")｜檢查代碼 @finding.Code</span>
                                                         @if (finding.Stage is { } findingStage && finding.EntityType is "ActivityData" or "LifecycleStage")
                                                         {
                                                             <a asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@WorkspaceModel.StageSlug(findingStage)" asp-route-projectVersionId="@Model.ProjectVersionId">前往該階段</a>

@@ -5,6 +5,14 @@
 @{
     ViewData["Title"] = "盤查工作區";
     Layout = "_WorkspaceLayout";
+    var stageRules = new[]
+    {
+        (Stage: LifecycleStage.RawMaterial, Prefix: "rawMaterial"),
+        (Stage: LifecycleStage.Manufacturing, Prefix: "manufacturing"),
+        (Stage: LifecycleStage.Distribution, Prefix: "distribution"),
+        (Stage: LifecycleStage.Use, Prefix: "use"),
+        (Stage: LifecycleStage.EndOfLife, Prefix: "endOfLife")
+    };
     string PublicationStatusName(string status) => status switch
     {
         "Draft" => "草稿",
@@ -23,140 +31,9 @@
                             <p>分別記錄規範識別、有效期間、適用範圍與原始文件完整性。</p>
                         </div>
                     </div>
-                    <form method="post" asp-page-handler="CreatePcr" enctype="multipart/form-data" preserve-input-for="CreatePcr" asp-route-projectVersionId="@Model.ProjectVersionId">
-<fieldset disabled="@(!(Model.CanManageFactors))">
-                        <h3 class="workspace-subheading">規範識別與有效期間</h3>
-                        <label class="form-label" for="registrationNumber">登錄編號</label>
-                        <input class="form-control" id="registrationNumber" name="registrationNumber" required />
-                        <label class="form-label mt-2" for="pcrTitle">名稱</label>
-                        <input class="form-control" id="pcrTitle" name="title" required />
-                        <label class="form-label mt-2" for="pcrVersionNumber">版本</label>
-                        <input class="form-control" type="number" min="1" id="pcrVersionNumber" name="versionNumber" value="1" required />
-                        <label class="form-label mt-2" for="pcrApprovalDate">核准日</label>
-                        <input class="form-control" type="date" id="pcrApprovalDate" name="approvalDate" required />
-                        <label class="form-label mt-2" for="pcrValidFrom">有效起日</label>
-                        <input class="form-control" type="date" id="pcrValidFrom" name="validFrom" value="2025-01-01" required />
-                        <label class="form-label mt-2" for="pcrValidTo">有效迄日</label>
-                        <input class="form-control" type="date" id="pcrValidTo" name="validTo" value="2027-12-31" required />
-                        <h3 class="workspace-subheading mt-4">標準與適用範圍</h3>
-                        <label class="form-label mt-2" for="sourceReference">來源參照</label>
-                        <input class="form-control" type="url" id="sourceReference" name="sourceReference" placeholder="https://主管機關或受控來源" required />
-                        <label class="form-label mt-2" for="standardCode">標準代碼</label>
-                        <input class="form-control" id="standardCode" name="standardCode" value="ISO 14067" required />
-                        <label class="form-label mt-2" for="cccClassification">CCC 分類</label>
-                        <input class="form-control" id="cccClassification" name="cccClassification" required />
-                        <label class="form-label mt-2" for="pcrApplicability">適用性</label>
-                        <textarea class="form-control" id="pcrApplicability" name="pcrApplicability" required></textarea>
-                        <label class="form-label mt-2" for="ruleRequirements">規則要求模板</label>
-                        <textarea class="form-control" id="ruleRequirements" name="ruleRequirements" required></textarea>
-
-                        <h3 class="workspace-subheading mt-4">機器可執行適用條件</h3>
-                        <label class="form-label mt-2" for="productCategoryPatterns">產品分類代碼範圍</label>
-                        <input class="form-control" id="productCategoryPatterns" name="productCategoryPatterns" value="*" required aria-describedby="productCategoryPatterns-help" />
-                        <p class="workspace-select-help" id="productCategoryPatterns-help">可用逗號分隔，尾端 * 表示前綴比對，例如 ELECTRONICS-*。</p>
-                        <label class="form-label mt-2" for="functionalUnitPattern">功能單位規則</label>
-                        <input class="form-control" id="functionalUnitPattern" name="functionalUnitPattern" value="*" required />
-                        <label class="form-label mt-2" for="declaredUnitCode">標示單位</label>
-                        <select class="form-select" id="declaredUnitCode" name="declaredUnitCode" required>
-                            @foreach (var unit in Model.Units.Where(item => item.CatalogueVersion == "units-p0-v2"))
-                            {
-                                <option value="@unit.Code" selected="@(unit.Code == "piece")">@unit.Code（@unit.Symbol）</option>
-                            }
-                        </select>
-                        <label class="form-label mt-2" for="systemBoundaryCode">系統邊界</label>
-                        <input class="form-control" id="systemBoundaryCode" name="systemBoundaryCode" value="搖籃到墳墓" required />
-                        <label class="form-label mt-2" for="permittedAllocationMethods">允許分配方法</label>
-                        <input class="form-control" id="permittedAllocationMethods" name="permittedAllocationMethods" value="物理量分配" required />
-                        <label class="form-label mt-2" for="cutoffThresholdPercent">截斷門檻（%）</label>
-                        <input class="form-control" type="number" min="0" max="100" step="0.000001" id="cutoffThresholdPercent" name="cutoffThresholdPercent" value="0" required />
-                        <label class="form-label mt-2" for="formulaRuleSetVersion">公式規則版本</label>
-                        <select class="form-select" id="formulaRuleSetVersion" name="formulaRuleSetVersion" required>
-                            <option value="pcr-formulas-v1">pcr-formulas-v1</option>
-                        </select>
-                        <label class="form-label mt-2" for="roundingDecimalPlaces">結果小數位數</label>
-                        <input class="form-control" type="number" min="0" max="12" id="roundingDecimalPlaces" name="roundingDecimalPlaces" value="3" required />
-                        <label class="form-label mt-2" for="reportingRequirements">報告要求</label>
-                        <textarea class="form-control" id="reportingRequirements" name="reportingRequirements" required>揭露各生命週期階段與產品總量。</textarea>
-
-                        <h3 class="workspace-subheading mt-4">五階段規則</h3>
-                        <p class="workspace-help">活動類型與必填欄位使用系統代碼，以逗號分隔。</p>
-                        <div class="border rounded p-3 mt-2">
-                            <h4 class="h6">原料取得階段</h4>
-                            <select class="form-select" name="rawMaterialRequirement" aria-label="原料取得階段必要性">
-                                <option value="Mandatory">必須納入</option>
-                                <option value="Optional">可選</option>
-                                <option value="Prohibited">禁止納入</option>
-                            </select>
-                            <label class="form-label mt-2" for="rawMaterialKinds">允許活動類型</label>
-                            <input class="form-control" id="rawMaterialKinds" name="rawMaterialKinds" value="Material,MaterialTransport" required />
-                            <label class="form-label mt-2" for="rawMaterialRequiredFields">活動必填欄位</label>
-                            <input class="form-control" id="rawMaterialRequiredFields" name="rawMaterialRequiredFields" value="SourceReference,DataProvider,DataQuality" />
-                        </div>
-                        <div class="border rounded p-3 mt-2">
-                            <h4 class="h6">製造階段</h4>
-                            <select class="form-select" name="manufacturingRequirement" aria-label="製造階段必要性">
-                                <option value="Mandatory">必須納入</option>
-                                <option value="Optional">可選</option>
-                                <option value="Prohibited">禁止納入</option>
-                            </select>
-                            <label class="form-label mt-2" for="manufacturingKinds">允許活動類型</label>
-                            <input class="form-control" id="manufacturingKinds" name="manufacturingKinds" value="Energy,ManufacturingWaste,OutsourcedTreatmentTransport" required />
-                            <label class="form-label mt-2" for="manufacturingRequiredFields">活動必填欄位</label>
-                            <input class="form-control" id="manufacturingRequiredFields" name="manufacturingRequiredFields" value="SourceReference,DataProvider,DataQuality" />
-                        </div>
-                        <div class="border rounded p-3 mt-2">
-                            <h4 class="h6">配送與銷售階段</h4>
-                            <select class="form-select" name="distributionRequirement" aria-label="配送與銷售階段必要性">
-                                <option value="Mandatory">必須納入</option>
-                                <option value="Optional">可選</option>
-                                <option value="Prohibited">禁止納入</option>
-                            </select>
-                            <label class="form-label mt-2" for="distributionKinds">允許活動類型</label>
-                            <input class="form-control" id="distributionKinds" name="distributionKinds" value="DistributionTransport" required />
-                            <label class="form-label mt-2" for="distributionRequiredFields">活動必填欄位</label>
-                            <input class="form-control" id="distributionRequiredFields" name="distributionRequiredFields" value="SourceReference,DataProvider,DataQuality" />
-                        </div>
-                        <div class="border rounded p-3 mt-2">
-                            <h4 class="h6">使用階段</h4>
-                            <select class="form-select" name="useRequirement" aria-label="使用階段必要性">
-                                <option value="Mandatory">必須納入</option>
-                                <option value="Optional">可選</option>
-                                <option value="Prohibited">禁止納入</option>
-                            </select>
-                            <label class="form-label mt-2" for="useKinds">允許活動類型</label>
-                            <input class="form-control" id="useKinds" name="useKinds" value="UseEnergy,UseConsumable" required />
-                            <label class="form-label mt-2" for="useRequiredFields">活動必填欄位</label>
-                            <input class="form-control" id="useRequiredFields" name="useRequiredFields" value="SourceReference,DataProvider,DataQuality" />
-                        </div>
-                        <div class="border rounded p-3 mt-2">
-                            <h4 class="h6">廢棄處理階段</h4>
-                            <select class="form-select" name="endOfLifeRequirement" aria-label="廢棄處理階段必要性">
-                                <option value="Mandatory">必須納入</option>
-                                <option value="Optional">可選</option>
-                                <option value="Prohibited">禁止納入</option>
-                            </select>
-                            <label class="form-label mt-2" for="endOfLifeKinds">允許活動類型</label>
-                            <input class="form-control" id="endOfLifeKinds" name="endOfLifeKinds" value="EndOfLifeTreatment,EndOfLifeTransport" required />
-                            <label class="form-label mt-2" for="endOfLifeRequiredFields">活動必填欄位</label>
-                            <input class="form-control" id="endOfLifeRequiredFields" name="endOfLifeRequiredFields" value="SourceReference,DataProvider,DataQuality" />
-                        </div>
-
-                        <h3 class="workspace-subheading mt-4">自訂規則例外</h3>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="isCustomRule" name="isCustomRule" value="true" />
-                            <label class="form-check-label" for="isCustomRule">沒有適用官方 PCR，建立受控自訂規則</label>
-                        </div>
-                        <label class="form-label mt-2" for="customRuleJustification">自訂規則理由</label>
-                        <textarea class="form-control" id="customRuleJustification" name="customRuleJustification"></textarea>
-
-                        <h3 class="workspace-subheading mt-4">原始文件完整性</h3>
-                        <label class="form-label mt-2" for="originalDocument">原始文件</label>
-                        <input class="form-control" type="file" id="originalDocument" name="originalDocument" required />
-                        <p class="workspace-select-help">系統會掃描檔案並自動計算、保存 SHA-256，不需手動輸入。</p>
-                        <button class="btn btn-primary mt-3" type="submit">儲存 PCR 草稿</button>
-
-</fieldset></form>
-                    <h3 class="workspace-subheading mt-4">審查與發布狀態</h3>
+                    @if (Model.PcrVersions.Count > 0)
+                    {
+                    <h3 class="workspace-subheading">審查與發布狀態</h3>
                     <ul class="workspace-records">
                         @foreach (var pcr in Model.PcrVersions)
                         {
@@ -234,6 +111,162 @@
                             </li>
                         }
                     </ul>
+                    }
+                    <details class="form-section" id="create-pcr" open="@(Model.PcrVersions.Count == 0 || Model.IsCreateFormOpen)">
+                        <summary>登錄 PCR 版本</summary>
+                    <form method="post" asp-page-handler="CreatePcr" enctype="multipart/form-data" preserve-input-for="CreatePcr" asp-route-projectVersionId="@Model.ProjectVersionId">
+<fieldset disabled="@(!(Model.CanManageFactors))">
+                        <h3 class="workspace-subheading">規範識別與有效期間</h3>
+                        <div class="lifecycle-form-grid">
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="registrationNumber">登錄編號</label>
+                            <input class="form-control" id="registrationNumber" name="registrationNumber" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="pcrTitle">名稱</label>
+                            <input class="form-control" id="pcrTitle" name="title" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="pcrVersionNumber">版本</label>
+                            <input class="form-control" type="number" min="1" id="pcrVersionNumber" name="versionNumber" value="1" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="pcrApprovalDate">核准日</label>
+                            <input class="form-control" type="date" id="pcrApprovalDate" name="approvalDate" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="pcrValidFrom">有效起日</label>
+                            <input class="form-control" type="date" id="pcrValidFrom" name="validFrom" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="pcrValidTo">有效迄日</label>
+                            <input class="form-control" type="date" id="pcrValidTo" name="validTo" required />
+                        </div>
+                        </div>
+                        <h3 class="workspace-subheading mt-4">標準與適用範圍</h3>
+                        <div class="lifecycle-form-grid">
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="sourceReference">來源參照</label>
+                            <input class="form-control" type="url" id="sourceReference" name="sourceReference" placeholder="https://主管機關或受控來源" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="standardCode">標準代碼</label>
+                            <input class="form-control" id="standardCode" name="standardCode" value="ISO 14067" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="cccClassification">CCC 分類</label>
+                            <input class="form-control" id="cccClassification" name="cccClassification" required />
+                        </div>
+                        <div class="lifecycle-field lifecycle-field--wide">
+                            <label class="form-label" for="pcrApplicability">適用性</label>
+                            <textarea class="form-control" id="pcrApplicability" name="pcrApplicability" required></textarea>
+                        </div>
+                        <div class="lifecycle-field lifecycle-field--wide">
+                            <label class="form-label" for="ruleRequirements">規則要求模板</label>
+                            <textarea class="form-control" id="ruleRequirements" name="ruleRequirements" required></textarea>
+                        </div>
+                        </div>
+                        <details class="form-section">
+                            <summary>適用條件、截斷門檻與報告規則（已帶入預設值，請依 PCR 核對）</summary>
+                        <div class="lifecycle-form-grid">
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="productCategoryPatterns">產品分類代碼範圍</label>
+                            <input class="form-control" id="productCategoryPatterns" name="productCategoryPatterns" value="*" required aria-describedby="productCategoryPatterns-help" />
+                            <p class="workspace-select-help" id="productCategoryPatterns-help">可用逗號分隔，尾端 * 表示前綴比對，例如 ELECTRONICS-*。</p>
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="functionalUnitPattern">功能單位規則</label>
+                            <input class="form-control" id="functionalUnitPattern" name="functionalUnitPattern" value="*" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="declaredUnitCode">標示單位</label>
+                            <select class="form-select" id="declaredUnitCode" name="declaredUnitCode" required>
+                                @foreach (var unit in Model.Units)
+                                {
+                                    <option value="@unit.Code" selected="@(unit.Code == "piece")">@unit.Code（@unit.Symbol）</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="systemBoundaryCode">系統邊界</label>
+                            <input class="form-control" id="systemBoundaryCode" name="systemBoundaryCode" value="搖籃到墳墓" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="permittedAllocationMethods">允許分配方法</label>
+                            <input class="form-control" id="permittedAllocationMethods" name="permittedAllocationMethods" value="物理量分配" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="cutoffThresholdPercent">截斷門檻（%）</label>
+                            <input class="form-control" type="number" min="0" max="100" step="0.000001" id="cutoffThresholdPercent" name="cutoffThresholdPercent" value="0" required />
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="formulaRuleSetVersion">公式規則版本</label>
+                            <select class="form-select" id="formulaRuleSetVersion" name="formulaRuleSetVersion" required>
+                                <option value="pcr-formulas-v1">活動量 × 係數 × 分配比例（pcr-formulas-v1）</option>
+                            </select>
+                        </div>
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="roundingDecimalPlaces">結果小數位數</label>
+                            <input class="form-control" type="number" min="0" max="12" id="roundingDecimalPlaces" name="roundingDecimalPlaces" value="3" required />
+                        </div>
+                        <div class="lifecycle-field lifecycle-field--wide">
+                            <label class="form-label" for="reportingRequirements">報告要求</label>
+                            <textarea class="form-control" id="reportingRequirements" name="reportingRequirements" required>揭露各生命週期階段與產品總量。</textarea>
+                        </div>
+                        </details>
+
+                        <h3 class="workspace-subheading mt-4">五階段規則</h3>
+                        <p class="workspace-help">已帶入一般設定；依 PCR 調整階段是否納入、可用的活動類型與每筆活動必填的欄位。</p>
+                        @foreach (var rule in stageRules)
+                        {
+                            <fieldset class="pcr-stage">
+                                <legend>@InventoryLabels.Stage(rule.Stage)</legend>
+                                <select class="form-select" name="@(rule.Prefix)Requirement" aria-label="@(InventoryLabels.Stage(rule.Stage))必要性">
+                                    <option value="Mandatory">必須納入</option>
+                                    <option value="Optional">可選</option>
+                                    <option value="Prohibited">禁止納入</option>
+                                </select>
+                                <div class="choice-group" role="group" aria-label="允許活動類型">
+                                    <span>允許的活動</span>
+                                    @foreach (var kind in Enum.GetValues<ActivityDataKind>().Where(kind => ActivityKindRules.IsAllowed(rule.Stage, kind)))
+                                    {
+                                        <label><input type="checkbox" class="form-check-input" name="@(rule.Prefix)Kinds" value="@kind" checked="checked" /> @InventoryLabels.ActivityKind(kind)</label>
+                                    }
+                                </div>
+                                <details>
+                                    <summary>活動必填欄位</summary>
+                                    <div class="choice-group" role="group" aria-label="活動必填欄位">
+                                        @foreach (var field in InventoryLabels.ActivityFields)
+                                        {
+                                            <label><input type="checkbox" class="form-check-input" name="@(rule.Prefix)RequiredFields" value="@field.Key" checked="@(field.Key is "SourceReference" or "DataProvider" or "DataQuality")" /> @field.Value</label>
+                                        }
+                                    </div>
+                                </details>
+                            </fieldset>
+                        }
+
+                        <details class="form-section">
+                            <summary>沒有適用的官方 PCR？</summary>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="isCustomRule" name="isCustomRule" value="true" />
+                            <label class="form-check-label" for="isCustomRule">沒有適用官方 PCR，建立受控自訂規則</label>
+                        </div>
+                        <label class="form-label mt-2" for="customRuleJustification">自訂規則理由</label>
+                        <textarea class="form-control" id="customRuleJustification" name="customRuleJustification"></textarea>
+                        </details>
+
+                        <h3 class="workspace-subheading mt-4">原始文件完整性</h3>
+                        <div class="lifecycle-form-grid">
+                        <div class="lifecycle-field">
+                            <label class="form-label" for="originalDocument">原始文件</label>
+                            <input class="form-control" type="file" id="originalDocument" name="originalDocument" required />
+                            <p class="workspace-select-help">系統會掃描檔案並自動計算、保存 SHA-256，不需手動輸入。</p>
+                        </div>
+                        </div>
+                        <button class="btn btn-primary mt-3" type="submit">儲存 PCR 草稿</button>
+
+</fieldset></form>
+                    </details>
                 </div>
             </section>
         </div>

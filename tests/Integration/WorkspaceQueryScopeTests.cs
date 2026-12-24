@@ -80,12 +80,18 @@ public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
 
         var lifecycle = await LoadAsync(organizationId, reviewerId, selected, (_, shell) => new WorkspaceLifecycleModel(shell, null!) { Stage = "raw-material" });
         Assert.InRange(lifecycle.Queries, 1, 25);
-        Assert.Equal(ActivitiesPerProject, lifecycle.Page.Activities.Count);
+        Assert.Equal(ActivitiesPerProject, lifecycle.Page.ActivityTotal);
+        Assert.Equal(CarbonFootprint.Web.Services.WorkspaceQueries.ActivityPageSize, lifecycle.Page.Activities.Count);
         Assert.All(lifecycle.Page.Activities, item => Assert.Equal(selected, item.InventoryProjectVersionId));
         Assert.Equal(CarbonFootprint.Web.Services.WorkspaceQueries.MaxSelectableFactors, lifecycle.Page.SelectableFactors.Count);
         Assert.True(lifecycle.Page.SelectableFactorTotal > lifecycle.Page.SelectableFactors.Count);
         Assert.True(lifecycle.Page.ReferencedFactors.Count <= ActivitiesPerProject);
         Assert.All(lifecycle.Page.EvidenceFiles, item => Assert.Contains(item.TargetId, lifecycle.Page.Activities.Select(a => a.Id)));
+
+        var older = await LoadAsync(organizationId, reviewerId, selected, (_, shell) => new WorkspaceLifecycleModel(shell, null!) { Stage = "raw-material", ActivityPage = 2 });
+        Assert.Equal(ActivitiesPerProject - lifecycle.Page.Activities.Count, older.Page.Activities.Count);
+        Assert.Empty(older.Page.Activities.Select(item => item.Id).Intersect(lifecycle.Page.Activities.Select(item => item.Id)));
+        Assert.Equal(lifecycle.Page.StageEmissions, older.Page.StageEmissions);
 
         // Factor search narrows the offered factors, with wildcards literal; the edited activity's factor stays offered.
         Task<(WorkspaceLifecycleModel Page, int Queries, double Milliseconds)> Search(string? query, Guid? activityId = null) =>

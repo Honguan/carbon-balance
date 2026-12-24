@@ -462,6 +462,7 @@ textarea {
 }
 
 .carbon-hero h1 {
+  text-wrap: balance;
   margin: 1rem 0 1.2rem;
   font-size: clamp(2.55rem, 5vw, 4.7rem);
   line-height: 1.08;
@@ -1285,9 +1286,32 @@ textarea {
   box-shadow: 0 0 0 0.22rem rgba(37, 168, 118, 0.14);
 }
 
+.form-check-input:checked {
+  background-color: var(--carbon-700);
+  border-color: var(--carbon-700);
+}
+
 .btn-primary {
+  --bs-btn-disabled-bg: var(--carbon-700);
+  --bs-btn-disabled-border-color: var(--carbon-700);
   background: var(--carbon-700);
   border-color: var(--carbon-700);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--carbon-800);
+  --bs-btn-border-color: var(--carbon-700);
+  --bs-btn-hover-bg: var(--carbon-700);
+  --bs-btn-hover-border-color: var(--carbon-700);
+  --bs-btn-active-bg: var(--carbon-900);
+  --bs-btn-active-border-color: var(--carbon-900);
+  --bs-btn-disabled-color: var(--carbon-800);
+  --bs-btn-disabled-border-color: var(--carbon-700);
+}
+
+.btn-link {
+  --bs-btn-color: var(--carbon-800);
+  --bs-btn-hover-color: var(--carbon-900);
 }
 
 .btn-primary:hover,
@@ -1685,6 +1709,15 @@ form > .workspace-subheading:first-child {
   font-size: 0.95rem;
 }
 
+.lifecycle-saved-data .workspace-records > li {
+  justify-items: start;
+}
+
+.lifecycle-saved-data .workspace-records > li > form,
+.lifecycle-saved-data .workspace-records > li > ul {
+  width: 100%;
+}
+
 .lifecycle-saved-data .workspace-records > li,
 .workspace-submit-item,
 .workspace-submit-item > div {
@@ -1701,9 +1734,104 @@ form > .workspace-subheading:first-child {
   border-color: #ead49f;
 }
 
-.workspace-submit-item {
+.form-section {
+  margin-top: 1rem;
+  padding: 0 1rem;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.form-section[open] {
+  padding-bottom: 1rem;
+}
+
+.form-section > summary {
+  min-height: 44px;
+  padding: 0.65rem 0;
+  color: var(--carbon-900);
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.choice-group {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 1.25rem;
+}
+
+.choice-group label {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pcr-stage,
+.stage-choice {
+  display: grid;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 1rem;
+  align-items: center;
+  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.pcr-stage > legend {
+  float: none;
+  width: auto;
+  margin-bottom: 0;
+  padding: 0 0.35rem;
+  font-size: 1rem;
+  font-weight: 750;
+}
+
+.pcr-stage > details {
+  grid-column: 1 / -1;
+}
+
+.pcr-stage > details > summary {
+  min-height: 44px;
+  padding: 0.65rem 0;
+  cursor: pointer;
+}
+
+.stage-choice__reason {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.stage-choice__reason .form-label {
+  margin-bottom: 0;
+}
+
+.stage-choice:has(input[type="checkbox"]:checked) .stage-choice__reason {
+  display: none;
+}
+
+.stage-choice .form-check {
+  margin-bottom: 0;
+}
+
+.evidence-upload {
+  display: grid;
+  align-items: end;
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr) auto;
+  gap: 0.75rem;
+}
+
+.workspace-pager {
+  display: flex;
+  margin-top: 1rem;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
 }
 
 .workspace-submit-item span {
@@ -1794,8 +1922,20 @@ form > .workspace-subheading:first-child {
 
   .lifecycle-section-nav,
   .lifecycle-form-grid,
-  .workspace-submit-item {
+  .pcr-stage,
+  .stage-choice,
+  .stage-choice__reason,
+  .evidence-upload {
     grid-template-columns: 1fr;
+  }
+
+  .lifecycle-section-nav a {
+    min-height: 44px;
+    padding: 0.5rem 0.85rem;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
   }
 }
 
@@ -2035,7 +2175,7 @@ form > .workspace-subheading:first-child {
 .application-page .workspace-card .card-body { padding: clamp(1rem, 2.4vw, 1.75rem); }
 .application-page .workspace-subpanel { background: var(--surface-soft); }
 .application-page .workspace-step { border-radius: 0.4rem; box-shadow: none; }
-.application-page .btn { min-height: 44px; box-shadow: none; }
+.application-page .btn { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; box-shadow: none; }
 .application-page .form-control, .application-page .form-select { min-height: 44px; }
 .application-page .table { font-size: 0.9rem; }
 .application-page .table td { vertical-align: top; }

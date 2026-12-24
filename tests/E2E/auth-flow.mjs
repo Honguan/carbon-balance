@@ -452,8 +452,14 @@ try {
 
     const pcrDocumentPath = path.join(artifactsDirectory, "e2e-pcr.txt");
     await fs.writeFile(pcrDocumentPath, "Controlled E2E PCR source document.", "utf8");
+    // Creation forms are folded once there is something to list.
+    async function unfold(selector) {
+        const folded = page.locator(`${selector}:not([open]) > summary`);
+        if (await folded.count()) await folded.click();
+    }
     async function createPcr(registrationNumber, versionNumber, validTo, title) {
         await page.goto(`${baseUrl}/Workspace/pcr`, { waitUntil: "networkidle" });
+        await unfold("#create-pcr");
         await page.locator("#registrationNumber").fill(registrationNumber);
         await page.locator("#pcrTitle").fill(title);
         await page.locator("#pcrVersionNumber").fill(String(versionNumber));
@@ -476,6 +482,7 @@ try {
 
     async function createInventory(productLabel, functionalUnit) {
         await page.goto(`${baseUrl}/Workspace/inventory`, { waitUntil: "networkidle" });
+        await unfold("#create-inventory");
         const productSelect = page.locator("#productVersionId");
         const pcrSelect = page.locator("#pcrVersionId");
         await expectSelectOptions(productSelect, 3, "Product-version select failed after reload");
@@ -574,13 +581,13 @@ try {
     const canonicalUnitSelect = page.locator('select[name="canonicalUnitCode"]').first();
     const publishedFactorSelect = page.locator('select[name="factorVersionId"]').first();
     await expectSelectOptions(rawUnitSelect, 4, "Raw-unit select is unusable");
+    await unfold('details:has(select[name="canonicalUnitCode"])');
     await expectSelectOptions(canonicalUnitSelect, 4, "Canonical-unit select is unusable");
     await expectSelectOptions(publishedFactorSelect, 2, "Published factor select is unusable");
-    await rawUnitSelect.selectOption("kg");
-    await canonicalUnitSelect.selectOption("kg");
     const publishedFactorValue = await publishedFactorSelect.locator("option").filter({ hasText: factorName }).getAttribute("value");
     assert(publishedFactorValue, "Published factor option did not expose a stable value.");
     await publishedFactorSelect.selectOption(publishedFactorValue);
+    assert(await rawUnitSelect.inputValue() === "kg" && await canonicalUnitSelect.inputValue() === "kg", "Choosing a factor did not set the units.");
     await page.locator("#activity-raw-material").selectOption("主要原物料");
     await page.locator("#source-type-raw-material").selectOption("一級數據－供應商提供");
     await page.locator("#provider-raw-material").selectOption("供應商");
@@ -605,6 +612,7 @@ try {
     // Readiness gate (#22): a fresh PCR requires only raw materials, so one evidenced activity can reach a real submission.
     const readinessPcrRegistration = `PCR-READY-${Date.now()}`;
     await page.goto(`${baseUrl}/Workspace/pcr`, { waitUntil: "networkidle" });
+    await unfold("#create-pcr");
     for (const stage of ["manufacturing", "distribution", "use", "endOfLife"]) {
         await page.locator(`select[name="${stage}Requirement"]`).selectOption("Optional");
     }
@@ -625,6 +633,7 @@ try {
     await publishPcrFixture(readinessPcrRegistration, 1);
 
     await page.goto(`${baseUrl}/Workspace/inventory`, { waitUntil: "networkidle" });
+    await unfold("#create-inventory");
     await page.locator("#productVersionId").selectOption({ label: "E2E 產品 A 第 1 版" });
     await page.locator("#pcrVersionId").selectOption({ label: `${readinessPcrRegistration} 第 1 版－E2E 送審就緒 PCR` });
     await page.locator("#functionalUnit").fill("1 件 E2E 產品 A");
@@ -649,8 +658,6 @@ try {
     await expectUrl(page, "/Workspace/lifecycle", "Readiness finding did not link to its lifecycle stage");
 
     await page.goto(`${baseUrl}/Workspace/lifecycle?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
-    await page.locator('select[name="rawUnitCode"]').first().selectOption("kg");
-    await page.locator('select[name="canonicalUnitCode"]').first().selectOption("kg");
     await page.locator('select[name="factorVersionId"]').first().selectOption(publishedFactorValue);
     await page.locator("#activity-raw-material").selectOption("主要原物料");
     await page.locator("#source-type-raw-material").selectOption("一級數據－供應商提供");
@@ -701,13 +708,14 @@ try {
     assert(evidenceState.links === 3 && evidenceState.active === 2, `Evidence links were ${JSON.stringify(evidenceState)}.`);
     assert(evidenceState.downloads === 1, `Expected one recorded evidence download, found ${evidenceState.downloads}.`);
 
+    await page.goto(`${baseUrl}/Workspace/inventory?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
     for (const stageName of ["製造階段", "配送與銷售階段", "使用階段", "廢棄處理階段"]) {
-        await page.goto(`${baseUrl}/Workspace/inventory?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
-        const stageForm = page.locator("form", { has: page.locator("label", { hasText: `${stageName}適用` }) });
-        await stageForm.locator('input[name="isApplicable"]').uncheck();
-        await stageForm.locator('input[name="reason"]').fill(`E2E：${stageName}不在本次盤查邊界內`);
-        await Promise.all([page.waitForLoadState("networkidle"), stageForm.getByRole("button", { name: "更新階段" }).click()]);
+        const stage = page.locator(".stage-choice", { has: page.locator("label", { hasText: `${stageName}適用` }) });
+        await stage.locator('input[type="checkbox"]').uncheck();
+        await stage.locator('input[name$=".Reason"]').fill(`E2E：${stageName}不在本次盤查邊界內`);
     }
+    await page.getByRole("button", { name: "儲存階段適用性" }).click();
+    await page.getByText("階段適用性已儲存。").waitFor({ state: "visible" });
     await expectBlocked(["RDY-CALC-MISSING"], "Complete inventory without a calculation");
 
     await page.getByRole("button", { name: "凍結輸入並計算" }).click();

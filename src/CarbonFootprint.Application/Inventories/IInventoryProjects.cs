@@ -16,6 +16,9 @@ public sealed record InventoryInput(
     string? EstimationReason,
     Guid PcrVersionId);
 
+/// <summary>The wanted applicability of one stage declaration, as last seen at <paramref name="RowVersion"/>.</summary>
+public sealed record StageApplicabilityInput(Guid Id, bool IsApplicable, string? Reason, uint RowVersion);
+
 /// <summary>Inventory project versions, their free-text declarations and lifecycle stage declarations.</summary>
 public interface IInventoryProjects
 {
@@ -27,6 +30,7 @@ public interface IInventoryProjects
         OperationContext context, Guid projectVersionId, string? exclusions, string? assumptions, string? estimationReason,
         uint rowVersion, CancellationToken cancellationToken);
 
+    /// <summary>Applies all given declarations of one inventory version, or none of them. Unchanged ones are left alone.</summary>
     Task<OperationResult> SetStageApplicabilityAsync(
-        OperationContext context, Guid stageDeclarationId, bool isApplicable, string? reason, uint rowVersion, CancellationToken cancellationToken);
+        OperationContext context, Guid projectVersionId, IReadOnlyList<StageApplicabilityInput> stages, CancellationToken cancellationToken);
 }

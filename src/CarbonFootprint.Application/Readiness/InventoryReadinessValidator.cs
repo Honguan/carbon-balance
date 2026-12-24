@@ -110,7 +110,7 @@ public static class InventoryReadinessValidator
             if (declarations.Length != 1)
             {
                 Add("RDY-STAGE-DECLARATION", ReadinessSeverity.BlockingError, "LifecycleStage", stageKey, stage,
-                    string.Empty, $"生命週期階段 {stage} 必須且只能宣告一次。", "補齊階段適用性宣告。");
+                    string.Empty, $"{InventoryLabels.Stage(stage)}必須且只能宣告一次。", "補齊階段適用性宣告。");
                 continue;
             }
             var declaration = declarations[0];
@@ -120,18 +120,18 @@ public static class InventoryReadinessValidator
                 if (string.IsNullOrWhiteSpace(declaration.Reason))
                 {
                     Add("RDY-STAGE-REASON", ReadinessSeverity.BlockingError, "LifecycleStage", stageKey, stage,
-                        string.Empty, $"不適用階段 {stage} 沒有填寫原因。", "填寫不適用原因。");
+                        string.Empty, $"{InventoryLabels.Stage(stage)}標示為不適用，但沒有填寫原因。", "填寫不適用原因。");
                 }
                 else
                 {
                     Add("RDY-STAGE-EXCLUDED", ReadinessSeverity.Warning, "LifecycleStage", stageKey, stage,
-                        string.Empty, $"階段 {stage} 已標示不適用：{declaration.Reason}", "確認排除理由可被查驗者接受。");
+                        string.Empty, $"{InventoryLabels.Stage(stage)}已標示不適用：{declaration.Reason}", "確認排除理由可被查驗者接受。");
                 }
             }
             else if (!hasActivities)
             {
                 Add("RDY-STAGE-ACTIVITY", ReadinessSeverity.BlockingError, "LifecycleStage", stageKey, stage,
-                    string.Empty, $"適用階段 {stage} 沒有任何活動數據。", "新增活動數據，或標示階段不適用並說明原因。");
+                    string.Empty, $"{InventoryLabels.Stage(stage)}沒有任何活動數據。", "新增活動數據，或標示階段不適用並說明原因。");
             }
         }
 
@@ -144,7 +144,7 @@ public static class InventoryReadinessValidator
 
             if (!ActivityKindRules.IsAllowed(activity.Stage, activity.Kind))
                 AddActivity("RDY-ACTIVITY-KIND", ReadinessSeverity.BlockingError,
-                    $"活動「{activity.Name}」的類型 {activity.Kind} 不適用於 {activity.Stage} 階段。", "改用該階段允許的活動類型。");
+                    $"活動「{activity.Name}」的類型「{InventoryLabels.ActivityKind(activity.Kind)}」不適用於{InventoryLabels.Stage(activity.Stage)}。", "改用該階段允許的活動類型。");
             if (activity.RawValue < 0m || activity.CanonicalValue < 0m)
                 AddActivity("RDY-ACTIVITY-NEGATIVE", ReadinessSeverity.BlockingError,
                     $"活動「{activity.Name}」為負值。", "一般活動數據不得為負值。");

@@ -273,24 +273,6 @@ public sealed class PcrGovernanceService(
         out PcrStageRuleRecord[] rules,
         out string error)
     {
-        var allowedFields = new HashSet<string>(StringComparer.Ordinal)
-        {
-            nameof(ActivityDataRecord.Name),
-            nameof(ActivityDataRecord.SupplierOrScenario),
-            nameof(ActivityDataRecord.EquipmentCategory),
-            nameof(ActivityDataRecord.DataSourceType),
-            nameof(ActivityDataRecord.DataProvider),
-            nameof(ActivityDataRecord.CollectionMethod),
-            nameof(ActivityDataRecord.SourceReference),
-            nameof(ActivityDataRecord.RawValue),
-            nameof(ActivityDataRecord.RawUnitCode),
-            nameof(ActivityDataRecord.PeriodStart),
-            nameof(ActivityDataRecord.PeriodEnd),
-            nameof(ActivityDataRecord.FactorVersionId),
-            nameof(ActivityDataRecord.AllocationFactor),
-            nameof(ActivityDataRecord.DataQuality),
-            nameof(ActivityDataRecord.EvidenceSha256)
-        };
         var result = new List<PcrStageRuleRecord>();
         foreach (var input in inputs)
         {
@@ -311,7 +293,7 @@ public sealed class PcrGovernanceService(
             }
 
             var requiredFields = PcrRuleSetMapper.SplitCsv(input.RequiredFields);
-            if (requiredFields.Any(field => !allowedFields.Contains(field)))
+            if (requiredFields.Any(field => !InventoryLabels.ActivityFields.ContainsKey(field)))
             {
                 rules = [];
                 error = $"{InventoryDisplayNames.Stage(input.Stage)}含有未受控的必填欄位。";

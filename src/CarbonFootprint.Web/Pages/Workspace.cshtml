@@ -78,6 +78,10 @@ else
                 </div>
             </div>
             <h3 class="h6 mt-4">待處理邀請</h3>
+            @if (!Model.Invitations.Any(item => item.AcceptedAt is null && item.RevokedAt is null))
+            {
+                <p class="workspace-empty">沒有待處理的邀請。</p>
+            }
             <ul>
                 @foreach (var invitation in Model.Invitations.Where(item => item.AcceptedAt is null && item.RevokedAt is null))
                 {
