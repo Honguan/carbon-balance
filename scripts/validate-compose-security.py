@@ -54,6 +54,9 @@ for service_name in ("migrate", "factor-sync", "web"):
         fail(f"production: {service_name} does not define the public HTTPS port")
     if environment.get("DATAPROTECTION__KEYPATH") != "/keys":
         fail(f"production: {service_name} does not define persistent Data Protection keys")
+    if service.get("cap_drop") != ["ALL"] or service.get("security_opt") != ["no-new-privileges:true"] \
+            or service.get("read_only") is not True or not service.get("mem_limit") or not service.get("pids_limit"):
+        fail(f"production: {service_name} must run read-only, without privileges and with resource limits")
     if not any(volume.get("type") == "volume" and volume.get("target") == "/keys"
                for volume in service.get("volumes", [])):
         fail(f"production: {service_name} does not mount the Data Protection volume")

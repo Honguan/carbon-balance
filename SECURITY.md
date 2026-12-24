@@ -21,7 +21,7 @@ P0 Release Candidate 前不承諾正式環境支援。安全修正只套用於�
 
 ## SMTP 輸出網路邊界
 
-組織 SMTP 設定是租戶可控制的伺服器輸出網路邊界。所有寄送（包括 Identity、邀請、測試信與預設設定）每次解析所有 DNS 位址；任一位址不合法即拒絕。預設拒絕 loopback、private、link-local、metadata、未指定、multicast、保留及 IPv4-mapped／IPv6 轉換繞過位址。TCP 只連線至當次已驗證 IP，不再解析 hostname；TLS 仍使用原 hostname 驗證憑證與 SNI。
+組織 SMTP 設定是租戶可控制的伺服器輸出網路邊界，只用於組織邀請與測試信。帳號確認、密碼重設與帳號通知信含有登入權杖，一律使用伺服器的 `Mail` 設定，不經過任何組織的 SMTP。組織變更主機、連接埠、帳號或關閉 TLS 時必須重新輸入 SMTP 密碼。所有寄送每次解析所有 DNS 位址；任一位址不合法即拒絕。預設拒絕 loopback、private、link-local、metadata、未指定、multicast、保留及 IPv4-mapped／IPv6 轉換繞過位址。TCP 只連線至當次已驗證 IP，不再解析 hostname；TLS 仍使用原 hostname 驗證憑證與 SNI。
 
 TLS 使用強制 STARTTLS（465 使用直接 TLS），不允許自動降級或忽略憑證驗證。伺服器管理員才可在 `Mail:TrustedRelays` 核准精確 hostname、port、IP/CIDR；明文另需 `AllowInsecure=true`。組織無法自行授權例外。開發 Mailpit 例外只在 Development 生效，且須符合 `Mail:DevelopmentMailpit` 的 hostname、port 與 IP/CIDR。
 

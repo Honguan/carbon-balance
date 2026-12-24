@@ -129,11 +129,18 @@ public sealed class OrganizationAdministrationService(
         else
         {
             if (rowVersion != settings.RowVersion) return await StaleAsync(context, "SaveMailSettings", MailResource, settings.Id, cancellationToken);
+            // A stored password is only ever sent to the destination and account it was entered for.
+            if (string.IsNullOrWhiteSpace(password) && !string.IsNullOrEmpty(settings.EncryptedPassword)
+                && (!string.Equals(settings.Host, host, StringComparison.OrdinalIgnoreCase) || settings.Port != input.Port
+                    || settings.Username != username || (settings.EnableSsl && !input.EnableSsl)))
+            {
+                return OperationResult.Invalid("password", "變更主機、連接埠、帳號或關閉 TLS 時，請重新輸入 SMTP 密碼。");
+            }
             settings.Host = host;
             settings.Port = input.Port;
             settings.EnableSsl = input.EnableSsl;
             settings.Username = username;
-            // A blank password keeps the stored credential.
+            // A blank password keeps the stored credential for the same destination and account.
             if (!string.IsNullOrWhiteSpace(password)) settings.EncryptedPassword = _passwordProtector.Protect(password);
             settings.FromAddress = fromAddress;
             settings.FromName = fromName;

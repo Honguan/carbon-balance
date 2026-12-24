@@ -26,8 +26,18 @@ x-app-environment: &app-environment
   EXTERNALFACTORSOURCES__MOENV__APIKEY: "${MOENV_API_KEY:-}"
   EXTERNALFACTORSOURCES__MOENV__IMPORTONDEPLOYMENT: "${MOENV_IMPORT_ON_DEPLOYMENT:-true}"
 
+# Shared by every application container: no added privileges, and only /keys and /tmp are writable.
+x-app-hardening: &app-hardening
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: ["/tmp:size=256m,mode=1777"]
+  pids_limit: 512
+  mem_limit: "${APP_MEMORY_LIMIT:-1g}"
+
 services:
   migrate:
+    <<: *app-hardening
     image: "${CARBON_APP_IMAGE:?CARBON_APP_IMAGE is required}"
     command: ["--migrate"]
     environment: *app-environment
@@ -36,6 +46,7 @@ services:
     restart: "no"
 
   factor-sync:
+    <<: *app-hardening
     image: "${CARBON_APP_IMAGE:?CARBON_APP_IMAGE is required}"
     command: ["--sync-factors", "--deployment"]
     environment: *app-environment
@@ -47,6 +58,7 @@ services:
     restart: "no"
 
   web:
+    <<: *app-hardening
     image: "${CARBON_APP_IMAGE:?CARBON_APP_IMAGE is required}"
     environment: *app-environment
     ports:

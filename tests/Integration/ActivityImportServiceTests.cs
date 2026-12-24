@@ -110,6 +110,34 @@ public sealed class ActivityImportServiceTests
         Assert.Equal(ActivityImportTemplate.Parse(csvTable, Guid.Empty).Rows[0].Input, ActivityImportTemplate.Parse(xlsxTable, Guid.Empty).Rows[0].Input);
     }
 
+    [Theory]
+    [InlineData("<row><c r=\"ZZZZZZ1\" t=\"inlineStr\"><is><t>x</t></is></c></row>", 1)]
+    [InlineData("<row><c r=\"A1\" t=\"inlineStr\"><is><t>AAAAAAAAAAAAAAAA</t></is></c></row>", 5_000_000)]
+    public void Xlsx_OversizedExpandedContentIsRefused(string row, int repeat)
+    {
+        using var file = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(repeat > 1 ? "xl/sharedStrings.xml" : "xl/worksheets/sheet1.xml").Open());
+            writer.Write("<r>");
+            for (var index = 0; index < repeat; index++) writer.Write(repeat > 1 ? "<si><t>AAAA</t></si>" : row);
+            writer.Write("</r>");
+        }
+
+        var (rows, error) = ActivityImportTemplate.ReadTable(file.ToArray(), "a.xlsx");
+
+        Assert.Empty(rows);
+        Assert.Equal("IMP-FILE-FORMAT", error?.Code);
+    }
+
+    [Fact]
+    public void Tables_AreReadOnlyPastTheRowLimit()
+    {
+        var csv = Encoding.UTF8.GetBytes("stage\n" + string.Concat(Enumerable.Repeat("RawMaterial\n", ActivityImportTemplate.MaxRows + 50)));
+
+        Assert.Equal(ActivityImportTemplate.MaxRows + 2, ActivityImportTemplate.ReadTable(csv, "a.csv").Rows.Count);
+    }
+
     private static async Task<ActivityImportOutcome> ImportAsync(Fixture fixture, byte[] file, bool commit, bool allowed = true)
     {
         await using var db = Db(fixture.OrganizationId);

@@ -25,6 +25,10 @@ public static class ActivityImportTemplate
     public const int MaxRows = 10_000;
     public const long MaxBytes = 10 * 1024 * 1024;
 
+    /// <summary>Limits on expanded workbook content: characters per XML part, and columns per row.</summary>
+    private const long MaxWorkbookPartCharacters = 64 * 1024 * 1024;
+    private const int MaxWorkbookColumns = 256;
+
     public static readonly IReadOnlyList<string> Columns =
     [
         "stage", "activity_kind", "activity_name", "supplier_or_scenario", "equipment_category", "data_source_type", "data_provider",
@@ -139,7 +143,7 @@ public static class ActivityImportTemplate
         using var parser = new TextFieldParser(new StringReader(text)) { TextFieldType = FieldType.Delimited, HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
         parser.SetDelimiters(",");
         var rows = new List<string[]>();
-        while (!parser.EndOfData) rows.Add(parser.ReadFields() ?? []);
+        while (!parser.EndOfData && rows.Count <= MaxRows + 1) rows.Add(parser.ReadFields() ?? []);
         return rows;
     }
 
@@ -150,15 +154,15 @@ public static class ActivityImportTemplate
         var shared = new List<string>();
         if (zip.GetEntry("xl/sharedStrings.xml") is { } sharedEntry)
         {
-            using var reader = XmlReader.Create(sharedEntry.Open(), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+            using var reader = OpenPart(sharedEntry);
             while (reader.Read())
                 if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "si") shared.Add(TextOf(reader.ReadSubtree()));
         }
         var sheet = zip.GetEntry("xl/worksheets/sheet1.xml") ?? throw new InvalidDataException("找不到第一個工作表。");
         var rows = new List<string[]>();
-        using var sheetReader = XmlReader.Create(sheet.Open(), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+        using var sheetReader = OpenPart(sheet);
         var current = new SortedDictionary<int, string>();
-        while (sheetReader.Read())
+        while (rows.Count <= MaxRows + 1 && sheetReader.Read())
         {
             if (sheetReader.NodeType == XmlNodeType.Element && sheetReader.LocalName == "row") current = [];
             else if (sheetReader.NodeType == XmlNodeType.EndElement && sheetReader.LocalName == "row")
@@ -168,12 +172,24 @@ public static class ActivityImportTemplate
                 var column = ColumnIndex(sheetReader.GetAttribute("r") ?? "A1");
                 var type = sheetReader.GetAttribute("t");
                 var cell = sheetReader.IsEmptyElement ? string.Empty : TextOf(sheetReader.ReadSubtree(), valueOnly: type != "inlineStr");
+                if (column is < 0 or >= MaxWorkbookColumns)
+                {
+                    if (cell.Length > 0) throw new InvalidDataException("工作表欄位過多。");
+                    continue;
+                }
                 current[column] = type == "s" && int.TryParse(cell, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index < shared.Count
                     ? shared[index] : cell;
             }
         }
         return rows;
     }
+
+    private static XmlReader OpenPart(ZipArchiveEntry entry) => XmlReader.Create(entry.Open(), new XmlReaderSettings
+    {
+        CloseInput = true,
+        DtdProcessing = DtdProcessing.Prohibit,
+        MaxCharactersInDocument = MaxWorkbookPartCharacters
+    });
 
     private static string TextOf(XmlReader subtree, bool valueOnly = false)
     {

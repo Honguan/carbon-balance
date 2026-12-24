@@ -31,6 +31,8 @@ public sealed record TransportLeg(
     string? Transshipment,
     string? CustomModeDescription)
 {
+    public const int MaxSequence = 1000;
+
     /// <summary>True when no leg was described (every text field blank); such input means "no transport chain".</summary>
     public bool IsEmpty => new[] { ChainName, Origin, Destination, VehicleClass, FuelType, DistanceSource, Transshipment, CustomModeDescription }
         .All(string.IsNullOrWhiteSpace);
@@ -39,7 +41,7 @@ public sealed record TransportLeg(
     {
         var errors = new List<string>();
         if (string.IsNullOrWhiteSpace(ChainName)) errors.Add("運輸鏈名稱為必填。");
-        if (Sequence < 1) errors.Add("路段順序必須從 1 開始。");
+        if (Sequence is < 1 or > MaxSequence) errors.Add($"路段順序必須介於 1 與 {MaxSequence}。");
         if (string.IsNullOrWhiteSpace(Origin) || string.IsNullOrWhiteSpace(Destination)) errors.Add("起點與終點為必填。");
         if (!Enum.IsDefined(Mode)) errors.Add("運輸方式不在受控清單中。");
         if (string.IsNullOrWhiteSpace(DistanceSource)) errors.Add("必須說明距離來源（例如地圖路徑、運單或合約）。");
