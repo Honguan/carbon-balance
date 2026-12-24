@@ -125,9 +125,20 @@ public sealed class ActivityDataService(
             var unitCatalogueVersion = await references.GetAsync(("unit-version", project.Id), async () => UnitCatalogue.ResolveVersion(await db.ActivityData
                 .Where(item => item.InventoryProjectVersionId == project.Id && item.RetiredAt == null)
                 .Select(item => item.ConversionRuleVersion).Distinct().ToArrayAsync(cancellationToken)));
-            var derived = ActivityAmountFormula.Derive(
-                input.ActivityKind, input.RawValue, input.RawUnitCode!, input.TransportDistanceKm, input.TransportWeightKg,
-                input.UseLifetime, input.UseFrequency, input.UseConsumptionPerUse);
+            DerivedActivityAmount derived;
+            if (input.ManagedFormulaId is { } managedId)
+            {
+                var managed = await references.GetAsync(("formula", managedId), () => db.ManagedFormulas.AsNoTracking().SingleOrDefaultAsync(
+                    item => item.Id == managedId && item.Status == ManagedFormulaStatus.Published, cancellationToken));
+                if (managed is null || managed.ActivityKind != input.ActivityKind.ToString()) return Invalid("所選組織公式未發布、已撤回或不適用此活動類型。");
+                derived = FormulaGovernanceService.ToFormula(managed).Derive(input.ManagedInputs ?? new Dictionary<string, decimal?>());
+            }
+            else
+            {
+                derived = ActivityAmountFormula.Derive(
+                    input.ActivityKind, input.RawValue, input.RawUnitCode!, input.TransportDistanceKm, input.TransportWeightKg,
+                    input.UseLifetime, input.UseFrequency, input.UseConsumptionPerUse);
+            }
             var canonicalUnitCode = ActivityAmountFormula.IsTransport(input.ActivityKind) ? derived.UnitCode : input.CanonicalUnitCode!;
             var unitRecords = await references.GetAsync(("units", unitCatalogueVersion, derived.UnitCode, canonicalUnitCode), () => db.Units
                 .Where(item => item.CatalogueVersion == unitCatalogueVersion
@@ -143,6 +154,10 @@ public sealed class ActivityDataService(
                 throw new InvalidOperationException("活動標準單位必須等於係數分母單位。");
             }
 
+            var scenario = string.Join("｜", new[] { input.SupplierOrScenario?.Trim(), $"計算基礎：{derived.FormulaTrace}" }
+                .Where(item => !string.IsNullOrWhiteSpace(item)));
+            if (scenario.Length > 1000) return Invalid("情境說明過長，與計算基礎合計最多 1000 個字元。");
+
             var newActivityId = Guid.NewGuid();
             if (existing is not null)
             {
@@ -157,8 +172,7 @@ public sealed class ActivityDataService(
                 LifecycleStage = (int)input.LifecycleStage,
                 Name = name,
                 ActivityKind = input.ActivityKind.ToString(),
-                SupplierOrScenario = string.Join("｜", new[] { input.SupplierOrScenario?.Trim(), $"計算基礎：{derived.FormulaTrace}" }
-                    .Where(item => !string.IsNullOrWhiteSpace(item))),
+                SupplierOrScenario = scenario,
                 EquipmentCategory = equipment,
                 DataSourceType = sourceType,
                 DataProvider = provider,
@@ -170,6 +184,7 @@ public sealed class ActivityDataService(
                 CanonicalUnitCode = canonicalUnitCode,
                 ConversionRuleVersion = unitCatalogueVersion,
                 AmountFormulaId = derived.FormulaId,
+                ManagedFormulaId = input.ManagedFormulaId,
                 FormulaInputsJson = JsonSerializer.Serialize(derived.Inputs),
                 PeriodStart = project.PeriodStart,
                 PeriodEnd = project.PeriodEnd,

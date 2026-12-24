@@ -22,7 +22,8 @@ public sealed class OrphanEvidenceCleanupTests
         "app.activity_data_versions.transport_leg_json", "app.transport_route_templates.legs_json", "app.activity_import_batches.errors_json",
         "app.audit_events.metadata_json", "app.calculation_line_items.formula_inputs_json",
         "app.calculation_runs.data_quality_summary_json", "app.emission_factor_versions.source_record_key",
-        "app.evidence_document_versions.storage_status", "identity.system_audit_events.metadata_json",
+        "app.evidence_document_versions.storage_status", "app.managed_formulas.formula_key", "app.managed_formulas.inputs_json",
+        "app.managed_formulas.test_cases_json", "identity.system_audit_events.metadata_json",
         "identity.user_logins.provider_key", "staging.conflicts.conflict_key"
     ];
 

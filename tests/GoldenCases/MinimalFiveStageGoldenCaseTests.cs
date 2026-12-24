@@ -51,6 +51,35 @@ public sealed class MinimalFiveStageGoldenCaseTests
         Assert.Empty(run.Warnings);
     }
 
+    /// <summary>1200 pieces × 0.35 kWh/piece × (1 + 0.05) = 441 kWh; 441 × 0.5 kgCO2e/kWh × 0.4 = 88.2 kgCO2e.</summary>
+    [Fact]
+    public void Calculate_ManagedFormula_MatchesTheHandCalculation_AndFreezesItsDefinition()
+    {
+        var formula = new ManagedFormula(Guid.Parse("a0000000-0000-0000-0000-000000000001"), 2, "單件用電", ActivityDataKind.Energy,
+            "pieces * perPiece * (1 + loss)",
+            [new("pieces", "產量", "piece"), new("perPiece", "單件用電", "kWh/piece"), new("loss", "損耗率", "1")], "kWh");
+        var original = CreateSnapshot();
+        InventoryProjectSnapshot With(ManagedFormula version) => original with
+        {
+            Activities = [.. original.Activities.Select(item => item.Stage != LifecycleStage.Manufacturing ? item : item with
+            {
+                RawValue = 441m, CanonicalValue = 441m, AllocationFactor = 0.4m, AmountFormulaId = version.FormulaId,
+                FormulaInputsJson = "{\"pieces\":1200,\"perPiece\":0.35,\"loss\":0.05}", ManagedFormula = version
+            })]
+        };
+
+        var run = new CalculationEngine().Calculate(Guid.NewGuid(), With(formula), TestBuildProvenance);
+
+        var line = run.LineItems.Single(item => item.Stage == LifecycleStage.Manufacturing);
+        Assert.Equal((88.2m, formula.FormulaId), (line.Emissions, line.ActivityAmountFormulaId));
+        Assert.Equal(7m - 1.5m + 88.2m, run.ProductTotal);
+        Assert.Contains("\"expression\":\"pieces * perPiece * (1", run.CanonicalInputManifest, StringComparison.Ordinal);
+        Assert.Contains("\"resultDecimals\":12", run.CanonicalInputManifest, StringComparison.Ordinal);
+        Assert.Equal(run.InputSha256, new CalculationEngine().Calculate(Guid.NewGuid(), With(formula with { IsCurrent = false }), TestBuildProvenance).InputSha256);
+        Assert.DoesNotContain("managedFormula", new CalculationEngine().Calculate(Guid.NewGuid(), original, TestBuildProvenance).CanonicalInputManifest, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => new CalculationEngine().Calculate(Guid.NewGuid(), With(formula with { Expression = "pieces * perPiece" }), TestBuildProvenance));
+    }
+
     [Fact]
     public void Calculate_SameCanonicalInput_ProducesSameHashAndValues()
     {

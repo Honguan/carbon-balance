@@ -216,6 +216,10 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("lifecycle_stage");
 
+                    b.Property<Guid?>("ManagedFormulaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("managed_formula_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -281,6 +285,9 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("InventoryProjectVersionId")
                         .HasDatabaseName("ix_activity_data_versions_inventory_project_version_id");
+
+                    b.HasIndex("ManagedFormulaId")
+                        .HasDatabaseName("ix_activity_data_versions_managed_formula_id");
 
                     b.ToTable("activity_data_versions", "app");
                 });
@@ -2052,6 +2059,126 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                     b.ToTable("lifecycle_stage_declarations", "app");
                 });
 
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.ManagedFormulaRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActivityKind")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("activity_kind");
+
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("basis");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Expression")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("expression");
+
+                    b.Property<Guid>("FormulaKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("formula_key");
+
+                    b.Property<string>("InputsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("inputs_json");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("OutputUnitCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("output_unit_code");
+
+                    b.Property<string>("ReviewComment")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("review_comment");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("TestCasesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("test_cases_json");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_number");
+
+                    b.Property<string>("WithdrawalReason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("withdrawal_reason");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("withdrawn_at");
+
+                    b.Property<Guid?>("WithdrawnBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("withdrawn_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_managed_formulas");
+
+                    b.HasIndex("FormulaKey", "VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_managed_formulas_formula_key_version_number");
+
+                    b.HasIndex("OrganizationId", "Status")
+                        .HasDatabaseName("ix_managed_formulas_organization_id_status");
+
+                    b.ToTable("managed_formulas", "app");
+                });
+
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.OrganizationFactorSettingRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3201,6 +3328,12 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_activity_data_versions_inventory_project_versions_inventory");
+
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.ManagedFormulaRecord", null)
+                        .WithMany()
+                        .HasForeignKey("ManagedFormulaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_activity_data_versions_managed_formulas_managed_formula_id");
                 });
 
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.ActivityImportBatchRecord", b =>
@@ -3425,6 +3558,16 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_lifecycle_stage_declarations_inventory_project_versions_inv");
+                });
+
+            modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.ManagedFormulaRecord", b =>
+                {
+                    b.HasOne("CarbonFootprint.Infrastructure.Persistence.OrganizationRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_managed_formulas_organizations_organization_id");
                 });
 
             modelBuilder.Entity("CarbonFootprint.Infrastructure.Persistence.OrganizationFactorSettingRecord", b =>

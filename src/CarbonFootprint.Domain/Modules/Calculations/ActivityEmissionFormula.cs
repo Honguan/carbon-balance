@@ -169,10 +169,19 @@ public static class ActivityAmountFormula
         ActivityDataKind kind,
         string formulaId,
         string formulaInputsJson,
-        decimal derivedValue)
+        decimal derivedValue,
+        ManagedFormula? managedFormula = null)
     {
         if (string.Equals(formulaId, DirectFormulaId, StringComparison.Ordinal))
         {
+            return;
+        }
+
+        if (ManagedFormula.IsManaged(formulaId))
+        {
+            if (managedFormula is null || managedFormula.FormulaId != formulaId || managedFormula.Kind != kind)
+                throw new InvalidOperationException($"活動類型 {kind} 找不到組織公式 {formulaId}。");
+            Verify(managedFormula.Inputs.Select(input => input.Name), managedFormula.Compute, formulaInputsJson, derivedValue);
             return;
         }
 
@@ -182,11 +191,19 @@ public static class ActivityAmountFormula
             throw new InvalidOperationException($"活動類型 {kind} 不可使用活動量公式 {formulaId}。");
         }
 
+        Verify(formula.Inputs.Select(input => input.Name), formula.Compute, formulaInputsJson, derivedValue);
+    }
+
+    /// <summary>Compares at the precision in which activity amounts are stored.</summary>
+    private static void Verify(
+        IEnumerable<string> names, Func<IReadOnlyDictionary<string, decimal>, decimal> compute, string formulaInputsJson, decimal derivedValue)
+    {
+        static decimal Stored(decimal value) => decimal.Round(value, ManagedFormula.ResultDecimals, MidpointRounding.AwayFromZero);
         try
         {
             using var inputs = JsonDocument.Parse(formulaInputsJson);
-            var values = formula.Inputs.ToDictionary(input => input.Name, input => ReadDecimal(inputs.RootElement, input.Name));
-            if (formula.Compute(values) != derivedValue)
+            var values = names.ToDictionary(name => name, name => ReadDecimal(inputs.RootElement, name));
+            if (Stored(compute(values)) != Stored(derivedValue))
             {
                 throw new InvalidOperationException("活動量公式輸入與保存的推導結果不一致。");
             }

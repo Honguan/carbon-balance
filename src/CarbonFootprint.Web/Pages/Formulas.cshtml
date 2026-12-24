@@ -1,0 +1,204 @@
+@page
+@using CarbonFootprint.Application.Exports
+@using CarbonFootprint.Domain.Modules.Calculations
+@using CarbonFootprint.Domain.Modules.Inventories
+@model CarbonFootprint.Web.Pages.FormulasModel
+@{
+    ViewData["Title"] = "組織公式";
+    var kinds = Enum.GetValues<ActivityDataKind>().Where(kind => !ActivityAmountFormula.IsTransport(kind));
+}
+@functions {
+    private const int VisibleInputs = 3;
+
+    private static string Number(decimal? value) => value?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private async Task Definition(FormulasModel.FormulaView item)
+    {
+        <p class="mb-1"><strong>@item.Formula.Name</strong> 第 @item.Formula.VersionNumber 版・@InventoryDisplayNames.ActivityKind(item.Formula.Kind)</p>
+        <p class="mb-1"><code>@item.Formula.Expression</code> → @item.Formula.OutputUnitCode</p>
+        <ul class="mb-1">
+            @foreach (var input in item.Formula.Inputs)
+            {
+                <li><code>@input.Name</code>：@input.Label（@(input.UnitCode == ManagedFormula.DimensionlessUnit ? "無單位" : input.UnitCode)）</li>
+            }
+        </ul>
+        <p class="mb-1">依據：@item.Record.Basis</p>
+        @foreach (var test in item.TestCases)
+        {
+            <p class="workspace-help mb-1">手算案例：@string.Join("、", item.Formula.Inputs.Select(input => $"{input.Name}={test.Inputs[input.Name]}")) → @test.Expected</p>
+        }
+        await Task.CompletedTask;
+    }
+
+    private async Task InputRow(int row)
+    {
+        var input = row < Model.Draft.Inputs.Length ? Model.Draft.Inputs[row] : new FormulasModel.InputRow();
+        <fieldset class="row g-2 mb-3">
+            <legend class="h6 col-12 mb-0">輸入 @(row + 1)@(row == 0 ? "" : "（選填）")</legend>
+            <div class="col-6 col-md-2"><label class="form-label" for="i-@row-name">代號</label><input class="form-control" id="i-@row-name" name="draft.Inputs[@row].Name" maxlength="30" pattern="[a-z][A-Za-z0-9]*" title="小寫英文字母開頭，只含英數字" required="@(row == 0)" value="@input.Name" /></div>
+            <div class="col-6 col-md-3"><label class="form-label" for="i-@row-label">名稱</label><input class="form-control" id="i-@row-label" name="draft.Inputs[@row].Label" maxlength="100" required="@(row == 0)" value="@input.Label" /></div>
+            <div class="col-12 col-md-3"><label class="form-label" for="i-@row-unit">單位</label><input class="form-control" id="i-@row-unit" name="draft.Inputs[@row].UnitCode" maxlength="80" list="formula-units" value="@input.UnitCode" /></div>
+            @for (var index = 0; index < FormulasModel.TestCaseCount; index++)
+            {
+                <div class="col-6 col-md-2"><label class="form-label" for="i-@row-case-@index">案例 @(index + 1)</label><input class="form-control" id="i-@row-case-@index" name="draft.Inputs[@row].Values[@index]" type="number" step="any" min="0" value="@Number(input.Values.ElementAtOrDefault(index))" /></div>
+            }
+        </fieldset>
+        await Task.CompletedTask;
+    }
+}
+
+<header class="workspace-hero">
+    <p class="workspace-eyebrow">盤查規則 / 活動量</p>
+    <h1>組織公式</h1>
+    <p>定義由多項輸入推算活動量的算法。草稿須通過手算案例，並由另一位成員審查後才能使用；發布後不可修改，只能建立新版本或撤回。</p>
+    <a asp-page="/Workspace" asp-route-section="lifecycle">返回活動數據</a>
+</header>
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage)) { <p class="alert alert-success" role="status">@Model.StatusMessage</p> }
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+@if (!Model.HasMfa && (Model.CanReview || Model.CanDraft)) { <p class="alert alert-info">審查與撤回公式需要以兩步驟驗證登入。</p> }
+
+@if (Model.Drafts.Count > 0)
+{
+    <section class="card mb-3" aria-labelledby="drafts-heading">
+        <div class="card-body">
+            <h2 class="h5" id="drafts-heading">待審查（@Model.Drafts.Count）</h2>
+            @foreach (var item in Model.Drafts)
+            {
+                <article class="border-top pt-3 mt-3">
+                    @{ await Definition(item); }
+                    @if (Model.CanReview && item.Record.CreatedBy != Model.ActorId)
+                    {
+                        <form method="post" asp-page-handler="Review">
+                            <fieldset disabled="@(!Model.HasMfa)">
+                                <input type="hidden" name="formulaId" value="@item.Record.Id" />
+                                <input type="hidden" name="rowVersion" value="@item.Record.RowVersion" />
+                                <label class="form-label" for="comment-@item.Record.Id">審查意見（退回時必填）</label>
+                                <textarea class="form-control" id="comment-@item.Record.Id" name="comment" maxlength="2000"></textarea>
+                                <button class="btn btn-primary mt-2" type="submit" name="approve" value="true">核准並發布</button>
+                                <button class="btn btn-outline-danger mt-2" type="submit" name="approve" value="false">退回</button>
+                            </fieldset>
+                        </form>
+                    }
+                    else
+                    {
+                        <p class="workspace-help">@(item.Record.CreatedBy == Model.ActorId ? "你建立的公式，須由另一位成員審查。" : "等待具審查權限的成員處理。")</p>
+                    }
+                </article>
+            }
+        </div>
+    </section>
+}
+
+<section class="card mb-3" aria-labelledby="published-heading">
+    <div class="card-body">
+        <h2 class="h5" id="published-heading">已發布（@Model.Published.Count）</h2>
+        @if (Model.Published.Count == 0) { <p class="workspace-empty">尚無組織公式；活動使用系統內建算法。</p> }
+        @foreach (var item in Model.Published)
+        {
+            <article class="border-top pt-3 mt-3">
+                @{ await Definition(item); }
+                @if (Model.CanDraft)
+                {
+                    <a class="btn btn-sm btn-outline-primary" asp-page="/Formulas" asp-route-from="@item.Record.Id" asp-fragment="draft-heading">建立新版本</a>
+                    <details class="form-section mt-2">
+                        <summary>撤回</summary>
+                        <form method="post" asp-page-handler="Withdraw">
+                            <fieldset disabled="@(!Model.HasMfa)">
+                                <input type="hidden" name="formulaId" value="@item.Record.Id" />
+                                <input type="hidden" name="rowVersion" value="@item.Record.RowVersion" />
+                                <label class="form-label" for="reason-@item.Record.Id">撤回原因</label>
+                                <textarea class="form-control" id="reason-@item.Record.Id" name="reason" maxlength="2000" required></textarea>
+                                <p class="workspace-help">撤回後不能用於新活動；草稿盤查中的既有活動須改用其他算法才能送審，歷史計算不變。</p>
+                                <button class="btn btn-outline-danger" type="submit">撤回公式</button>
+                            </fieldset>
+                        </form>
+                    </details>
+                }
+            </article>
+        }
+    </div>
+</section>
+
+@if (Model.CanDraft)
+{
+    <section class="card mb-3" aria-labelledby="draft-heading">
+        <div class="card-body">
+            <h2 class="h5" id="draft-heading">@(Model.Draft.SupersedesId is null ? "新增公式" : "建立新版本")</h2>
+            <form method="post" asp-page-handler="Draft">
+                @if (Model.Draft.SupersedesId is { } supersedes)
+                {
+                    <input type="hidden" name="draft.SupersedesId" value="@supersedes" />
+                    <p class="workspace-help">發布後會取代並撤回目前版本。</p>
+                }
+                <div class="row g-3">
+                    <div class="col-md-8">
+                        <label class="form-label" for="draft-name">公式名稱</label>
+                        <input class="form-control" id="draft-name" name="draft.Name" maxlength="200" required value="@Model.Draft.Name" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="draft-kind">活動類型</label>
+                        <select class="form-select" id="draft-kind" name="draft.Kind">
+                            @foreach (var kind in kinds)
+                            {
+                                <option value="@kind" selected="@(Model.Draft.Kind == kind)">@InventoryDisplayNames.ActivityKind(kind)</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <h3 class="h6 mt-4">輸入與手算案例</h3>
+                <p class="workspace-help">單位可填受控單位、兩個單位相除（例如 kWh/kg），或 1 表示無單位。至少一組案例要有獨立手算的結果。</p>
+                @for (var row = 0; row < VisibleInputs; row++) { await InputRow(row); }
+                <details class="form-section" open="@(Model.Draft.Inputs.Skip(VisibleInputs).Any(input => !string.IsNullOrWhiteSpace(input.Name)))">
+                    <summary>更多輸入（選填）</summary>
+                    @for (var row = VisibleInputs; row < ManagedFormula.MaxInputs; row++) { await InputRow(row); }
+                </details>
+                <datalist id="formula-units">
+                    <option value="1">無單位</option>
+                    @foreach (var unit in Model.Units) { <option value="@unit"></option> }
+                </datalist>
+                <div class="row g-3">
+                    <div class="col-md-8">
+                        <label class="form-label" for="draft-expression">算式</label>
+                        <input class="form-control" id="draft-expression" name="draft.Expression" maxlength="@FormulaExpression.MaxLength" required autocomplete="off" spellcheck="false" placeholder="hours * power / 1000" value="@Model.Draft.Expression" aria-describedby="expression-help" />
+                        <p class="workspace-help" id="expression-help">可使用輸入代號、數字、+ - * / 與括號。系統會檢查單位維度；g 與 kg 這類倍率差異須由手算案例確認。</p>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="draft-output">結果單位</label>
+                        <select class="form-select" id="draft-output" name="draft.OutputUnitCode" required>
+                            @foreach (var unit in Model.Units) { <option value="@unit" selected="@(Model.Draft.OutputUnitCode == unit)">@unit</option> }
+                        </select>
+                    </div>
+                    @for (var index = 0; index < FormulasModel.TestCaseCount; index++)
+                    {
+                        <div class="col-6">
+                            <label class="form-label" for="expected-@index">案例 @(index + 1) 手算結果@(index == 0 ? "" : "（選填）")</label>
+                            <input class="form-control" id="expected-@index" name="draft.Expected[@index]" type="number" step="any" min="0" required="@(index == 0)" value="@Number(Model.Draft.Expected.ElementAtOrDefault(index))" />
+                        </div>
+                    }
+                </div>
+                <p class="workspace-help">依你填寫的小數位數比對手算結果。</p>
+                <label class="form-label" for="draft-basis">公式依據</label>
+                <textarea class="form-control" id="draft-basis" name="draft.Basis" maxlength="2000" required placeholder="PCR 條文、法規或方法文件的名稱與章節">@Model.Draft.Basis</textarea>
+                <button class="btn btn-primary mt-3" type="submit">測試並儲存草稿</button>
+            </form>
+        </div>
+    </section>
+}
+
+@if (Model.History.Count > 0)
+{
+    <section class="card mb-3" aria-labelledby="history-heading">
+        <div class="card-body">
+            <h2 class="h5" id="history-heading">已撤回與退回</h2>
+            <ul>
+                @foreach (var item in Model.History)
+                {
+                    <li>
+                        @(item.Record.Status == ManagedFormulaStatus.Withdrawn ? "已撤回" : "已退回")：@item.Formula.Name 第 @item.Formula.VersionNumber 版，<code>@item.Formula.Expression</code>（@(item.Record.Status == ManagedFormulaStatus.Withdrawn ? item.Record.WithdrawalReason : item.Record.ReviewComment)）
+                        @if (Model.CanDraft) { <a asp-page="/Formulas" asp-route-from="@item.Record.Id" asp-fragment="draft-heading">以此建立草稿</a> }
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
+}

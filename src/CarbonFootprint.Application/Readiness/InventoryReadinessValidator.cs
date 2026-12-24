@@ -171,6 +171,10 @@ public static class InventoryReadinessValidator
                 AddActivity("RDY-FACTOR-UNIT", ReadinessSeverity.BlockingError,
                     $"活動「{activity.Name}」單位 {activity.CanonicalUnitCode} 與係數分母 {factor.DenominatorUnitCode} 不一致。", "選用單位相容的係數。");
 
+            if (activity.ManagedFormula is { IsCurrent: false })
+                AddActivity("RDY-FORMULA-WITHDRAWN", ReadinessSeverity.BlockingError,
+                    $"活動「{activity.Name}」使用的組織公式已撤回或被新版取代。", "以目前公式更正此活動，再重新計算。");
+
             if (activity.AllocationFactor <= 0m || activity.AllocationFactor > 1m)
                 AddActivity("RDY-ALLOCATION-RANGE", ReadinessSeverity.BlockingError,
                     $"活動「{activity.Name}」分配比例必須大於 0 且不超過 1。", "更正分配比例。");

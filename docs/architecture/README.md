@@ -28,3 +28,4 @@
 - [ADR-0012：版本化佐證文件鏈與保存鎖定](../adr/0012-versioned-evidence-document-chains.md)
 - [ADR-0013：可供外部查驗的盤查工作流](../adr/0013-verifier-ready-inventory-workflow.md)
 - [ADR-0014：全域官方係數目錄與組織設定](../adr/0014-global-factor-catalogue.md)
+- [ADR-0015：組織自訂活動量公式](../adr/0015-managed-activity-formulas.md)

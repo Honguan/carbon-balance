@@ -45,6 +45,9 @@ public sealed class InventorySnapshotReader : IInventorySnapshotReader
                 poolShares.TryGetValue(id, out var share) ? share.BasisValue : 0m, pool.TotalBasis,
                 share?.Share ?? 0m, pool.Status == Domain.Modules.Allocation.AllocationPoolStatus.Approved.ToString())
             : null;
+        var managedIds = activities.Where(item => item.ManagedFormulaId != null).Select(item => item.ManagedFormulaId!.Value).Distinct().ToArray();
+        var managedFormulas = await _dbContext.ManagedFormulas.AsNoTracking().Where(item => managedIds.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, Governance.FormulaGovernanceService.ToFormula, cancellationToken);
         var pcr = await _dbContext.PcrVersions.AsNoTracking().SingleAsync(
             item => item.Id == project.PcrVersionId,
             cancellationToken);
@@ -111,7 +114,8 @@ public sealed class InventorySnapshotReader : IInventorySnapshotReader
                     activity.SourceReference,
                     PoolTrace(activity.AllocationPoolId),
                     activity.TransportLegJson is null ? null : JsonSerializer.Deserialize<TransportLeg>(activity.TransportLegJson),
-                    activity.QualityAssessmentJson is null ? null : JsonSerializer.Deserialize<Domain.Modules.Quality.DataQualityAssessment>(activity.QualityAssessmentJson));
+                    activity.QualityAssessmentJson is null ? null : JsonSerializer.Deserialize<Domain.Modules.Quality.DataQualityAssessment>(activity.QualityAssessmentJson),
+                    activity.ManagedFormulaId is { } managedId ? managedFormulas.GetValueOrDefault(managedId) : null);
             }).ToArray(),
             project.DeclaredUnit,
             project.SystemBoundary,

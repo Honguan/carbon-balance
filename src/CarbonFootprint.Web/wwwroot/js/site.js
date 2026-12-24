@@ -113,7 +113,9 @@ const initializeSite = (root = document) => {
         const output = form.querySelector("[data-emission-preview]");
         const estimatedInput = form.querySelector("[name='isEstimated']");
         const reasonGroup = form.querySelector("[data-estimation-reason]");
-        const selectedFormulaKind = () => kindSelect?.selectedOptions[0]?.dataset.formulaKind;
+        const managedSelect = form.querySelector("[name='managedFormulaId']");
+        const managedFormula = () => managedSelect?.value ? managedSelect.selectedOptions[0] : null;
+        const selectedFormulaKind = () => managedFormula() ? "managed" : kindSelect?.selectedOptions[0]?.dataset.formulaKind;
 
         const setGroupState = (selector, enabled) => {
             form.querySelectorAll(selector).forEach((container) => {
@@ -127,6 +129,7 @@ const initializeSite = (root = document) => {
 
         const deriveActivity = () => {
             const formulaKind = selectedFormulaKind();
+            if (formulaKind === "managed") return null;
             if (formulaKind === "transport") {
                 const distance = Number(distanceInput?.value);
                 const weight = Number(weightInput?.value);
@@ -152,10 +155,23 @@ const initializeSite = (root = document) => {
         let unitEntered = Boolean(form.querySelector("[name='activityId']")) || form.dataset.unsaved === "true";
         const updatePreview = (event) => {
             if (event?.target === rawUnitSelect) unitEntered = true;
+            managedSelect?.querySelectorAll("option[data-kind]").forEach((option) => {
+                option.hidden = option.disabled = option.dataset.kind !== kindSelect?.value;
+                if (option.disabled && option.selected) managedSelect.value = "";
+            });
+            form.querySelectorAll("[data-managed-choice]").forEach((container) => {
+                container.hidden = !managedSelect.querySelector("option[data-kind]:not([disabled])");
+            });
+            const managed = managedFormula();
+            form.querySelectorAll("[data-managed-input]").forEach((container) => {
+                const enabled = container.dataset.managedInput === managed?.value;
+                container.hidden = !enabled;
+                container.querySelectorAll("input").forEach((input) => { input.required = enabled; input.disabled = !enabled; });
+            });
             const formulaKind = selectedFormulaKind();
             const isTransport = formulaKind === "transport";
             const isUse = formulaKind === "use";
-            setGroupState("[data-direct-input]", !isTransport && !isUse);
+            setGroupState("[data-direct-input]", !managed && !isTransport && !isUse);
             setGroupState("[data-transport-input]", isTransport);
             // Leg details are optional, so they are only shown and enabled, never required.
             form.querySelectorAll("[data-transport-leg]").forEach((container) => {
@@ -175,6 +191,7 @@ const initializeSite = (root = document) => {
                     rawUnitSelect.value = canonicalUnitSelect.value;
                 }
             }
+            if (managed) rawUnitSelect.value = managed.dataset.outputUnit;
             if (reasonGroup) {
                 reasonGroup.hidden = !estimatedInput?.checked;
                 const reason = reasonGroup.querySelector("textarea");
@@ -200,6 +217,10 @@ const initializeSite = (root = document) => {
             const allocation = Number(allocationInput?.value);
             const canonicalUnit = isTransport ? "tonne-km" : canonicalUnitSelect?.value;
             const factorUnit = factorOption?.dataset.factorUnit;
+            if (output && managed) {
+                output.textContent = `${managed.textContent.trim()}：${managed.dataset.expression}，結果單位 ${managed.dataset.outputUnit}；儲存時計算活動量，再乘以係數與分配比例。`;
+                return;
+            }
             if (!output || !activity || !factorOption?.value || !allocationInput?.value) {
                 if (output) output.textContent = "完成活動量輸入並選擇係數後顯示計算式。";
                 return;

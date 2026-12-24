@@ -48,6 +48,8 @@ public sealed class WorkspaceLifecycleModel(WorkspaceShell shell, IActivityData 
 
     public IReadOnlyList<AllocationPoolOption> AllocationPoolOptions { get; private set; } = [];
 
+    public IReadOnlyList<CarbonFootprint.Domain.Modules.Calculations.ManagedFormula> ManagedFormulas { get; private set; } = [];
+
     public IReadOnlyList<UnitRecord> Units { get; private set; } = [];
 
     public override async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
@@ -99,13 +101,15 @@ public sealed class WorkspaceLifecycleModel(WorkspaceShell shell, IActivityData 
         string activityEstimationReason,
         string dataQuality,
         CancellationToken cancellationToken,
-        Guid? activityId = null, Guid? allocationPoolId = null, CarbonFootprint.Domain.Modules.Transport.TransportLeg? transportLeg = null, CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment? qualityAssessment = null)
+        Guid? activityId = null, Guid? allocationPoolId = null, CarbonFootprint.Domain.Modules.Transport.TransportLeg? transportLeg = null, CarbonFootprint.Domain.Modules.Quality.DataQualityAssessment? qualityAssessment = null,
+        Guid? managedFormulaId = null, Dictionary<string, decimal?>? managedInputs = null)
         => await CompleteAsync(await activities.SaveAsync(Operation(), new ActivityInput(
                 inventoryProjectVersionId, lifecycleStage, activityKind, activityName, activityNameOther, supplierOrScenario,
                 equipmentCategory, equipmentCategoryOther, dataSourceType, dataSourceTypeOther, dataProviderType, dataProviderOther,
                 collectionMethod, collectionMethodOther, sourceReference, rawValue, transportDistanceKm, transportWeightKg,
                 useLifetime, useFrequency, useConsumptionPerUse, rawUnitCode, canonicalUnitCode, factorVersionId, allocationFactor,
-                isEstimated, activityEstimationReason, dataQuality, allocationPoolId, transportLeg, qualityAssessment), activityId, cancellationToken),
+                isEstimated, activityEstimationReason, dataQuality, allocationPoolId, transportLeg, qualityAssessment,
+                managedFormulaId, managedFormulaId is null ? null : managedInputs), activityId, cancellationToken),
             cancellationToken);
 
     public async Task<IActionResult> OnPostRemoveActivityAsync(Guid activityId, CancellationToken cancellationToken)
@@ -149,6 +153,7 @@ public sealed class WorkspaceLifecycleModel(WorkspaceShell shell, IActivityData 
         ReferencedFactors = data.ReferencedFactors;
         SelectableFactors = data.SelectableFactors;
         SelectableFactorTotal = data.SelectableFactorTotal;
+        ManagedFormulas = await queries.ListManagedFormulasAsync(cancellationToken);
         AllocationPoolOptions = await queries.ListAllocationPoolsAsync(projectId, cancellationToken);
     }
 
@@ -184,8 +189,10 @@ public sealed class WorkspaceLifecycleModel(WorkspaceShell shell, IActivityData 
             ["allocationFactor"] = Text(input.AllocationFactor),
             ["isEstimated"] = input.IsEstimated ? "true" : "false",
             ["activityEstimationReason"] = input.EstimationReason,
-            ["dataQuality"] = input.DataQuality
+            ["dataQuality"] = input.DataQuality,
+            ["managedFormulaId"] = input.ManagedFormulaId?.ToString()
         };
+        foreach (var (name, value) in input.ManagedInputs ?? new Dictionary<string, decimal?>()) values[$"managedInputs[{name}]"] = Text(value);
         foreach (var (key, value) in values.Where(item => item.Value is not null))
         {
             ModelState.SetModelValue(key, value, value);
