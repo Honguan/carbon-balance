@@ -25,6 +25,8 @@ var builder = WebApplication.CreateBuilder(args);
 // 10 MiB file limit plus multipart framing; the deadline covers the whole request including scan and storage.
 const long MultipartRequestLimitBytes = 12 * 1024 * 1024;
 var MultipartRequestDeadline = TimeSpan.FromSeconds(90);
+// Full-size activity imports validate up to 10,000 rows in one request.
+var ImportRequestDeadline = TimeSpan.FromMinutes(5);
 var buildProvenance = ApplicationBuildProvenance.Resolve(
     typeof(Program).Assembly,
     builder.Environment.IsDevelopment());
@@ -455,7 +457,7 @@ app.Use(async (context, next) =>
     }
 
     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-    deadline.CancelAfter(MultipartRequestDeadline);
+    deadline.CancelAfter(context.Request.Path.StartsWithSegments("/Import") ? ImportRequestDeadline : MultipartRequestDeadline);
     context.RequestAborted = deadline.Token;
     await next(context);
 });

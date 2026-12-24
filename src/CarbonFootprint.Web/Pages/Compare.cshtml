@@ -3,6 +3,7 @@
 @using CarbonFootprint.Domain.Modules.Calculations
 @using CarbonFootprint.Domain.Modules.Inventories
 @using CarbonFootprint.Infrastructure.Governance
+@using CarbonFootprint.Web.Services
 @model CarbonFootprint.Web.Pages.CompareModel
 @{
     ViewData["Title"] = "版本比較與影響分析";
@@ -125,12 +126,12 @@
             <table class="table" id="change-impacts">
                 <thead><tr><th scope="col">產品／盤查版本</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col">對象</th><th scope="col">說明</th></tr></thead>
                 <tbody>
-                    @foreach (var impact in Model.Impacts)
+                    @foreach (var (impact, hidden) in Model.Impacts.FirstOfEach(item => (item.ProjectVersionId, item.Reason)))
                     {
                         <tr data-impact-reason="@impact.Reason">
                             <td><a asp-page="/Review" asp-route-projectVersionId="@impact.ProjectVersionId">@impact.ProductName 第 @impact.InventoryVersion 版</a></td>
                             <td>@InventoryDisplayNames.WorkflowStatus(Enum.Parse<InventoryWorkflowStatus>(impact.WorkflowStatus))</td>
-                            <td>@Reason(impact.Reason)</td><td>@impact.Subject</td><td>@impact.Detail</td>
+                            <td>@Reason(impact.Reason)</td><td>@impact.Subject</td><td>@impact.Detail@(hidden > 0 ? $"　另有 {hidden} 項相同原因。" : "")</td>
                         </tr>
                     }
                 </tbody>

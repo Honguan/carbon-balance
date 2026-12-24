@@ -1,4 +1,5 @@
 @page "/Workspace/{section:regex(^calculation$)}"
+@using CarbonFootprint.Web.Services
 @model CarbonFootprint.Web.Pages.WorkspaceCalculationModel
 @using CarbonFootprint.Application.Exports
 @using CarbonFootprint.Application.Readiness
@@ -186,7 +187,7 @@
                                         {
                                             <h4 class="h6 mt-2">@(group.Key is { } groupStage ? InventoryDisplayNames.Stage(groupStage) : "整體盤查")</h4>
                                             <ul class="workspace-records">
-                                                @foreach (var finding in group)
+                                                @foreach (var (finding, hidden) in group.FirstOfEach(item => (item.Code, item.Severity == ReadinessSeverity.RequiredExplanation ? item.EntityKey : null)))
                                                 {
                                                     <li data-readiness-code="@finding.Code">
                                                         <strong>[@InventoryDisplayNames.ReadinessSeverity(finding.Severity)] @finding.Message</strong>
@@ -199,6 +200,7 @@
                                                         {
                                                             <a asp-page="/Workspace" asp-route-section="inventory" asp-route-projectVersionId="@Model.ProjectVersionId" asp-fragment="declarations">前往盤查範圍</a>
                                                         }
+                                                        @if (hidden > 0) { <span class="workspace-help d-block">另有 @hidden 項相同問題，處理後會繼續列出。</span> }
                                                         @if (finding.Severity == ReadinessSeverity.RequiredExplanation)
                                                         {
                                                             var ackKey = $"{finding.Code}|{finding.EntityKey}";

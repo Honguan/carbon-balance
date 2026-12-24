@@ -62,13 +62,13 @@ public sealed class ActivityImportServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task FullSizeFile_CommitsInsideTheMultipartDeadline()
+    public async Task FullSizeFile_CommitsInsideTheRequestDeadline()
     {
         var fixture = await SeedAsync("Draft");
         var file = Csv(Enumerable.Range(1, ActivityImportTemplate.MaxRows).Select(index => Row(fixture.FactorId, $"{index}.5")).ToArray());
 
-        // Same limit as MultipartRequestDeadline in the web host.
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        // Same limit as ImportRequestDeadline in the web host.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         var elapsed = Stopwatch.StartNew();
         var outcome = await ImportAsync(fixture, file, commit: true, cancellationToken: deadline.Token);
         output.WriteLine($"{ActivityImportTemplate.MaxRows} rows committed in {elapsed.Elapsed.TotalSeconds:F1} s");
