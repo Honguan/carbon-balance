@@ -43,6 +43,49 @@ public sealed class SmtpPersistenceTests
         }
     }
 
+    [Fact]
+    public async Task AccountMail_UsesOnlyTheServerDestinationWhileOrganizationMailUsesItsOwn()
+    {
+        var scope = new Scope(Guid.NewGuid());
+        await using var db = CreateDb(scope);
+        db.Organizations.Add(new OrganizationRecord { Id = scope.Id, Name = "Account mail fixture" });
+        db.OrganizationMailSettings.Add(new OrganizationMailSettingsRecord
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = scope.Id,
+            Host = "organization.example.test",
+            Port = 587,
+            EnableSsl = true,
+            FromAddress = "sender@example.test",
+            FromName = "SMTP fixture"
+        });
+        await db.SaveChangesAsync();
+        var options = new MailOptions { Host = "server.example.test", Port = 587, EnableSsl = true };
+        var resolved = new List<string>();
+        // Loopback answers are refused by policy, so nothing is ever connected.
+        var policy = new SmtpEgressPolicy(options, false, (host, _) =>
+        {
+            resolved.Add(host);
+            return Task.FromResult(new[] { System.Net.IPAddress.Loopback });
+        });
+        var sender = new SmtpEmailSender(Options.Create(options), db, scope, new EphemeralDataProtectionProvider(), policy, new HttpContextAccessor());
+        var user = new ApplicationUser();
+
+        foreach (var send in new Func<Task>[]
+        {
+            () => sender.SendPasswordResetLinkAsync(user, "victim@example.test", "https://example.test/reset"),
+            () => sender.SendPasswordResetCodeAsync(user, "victim@example.test", "code"),
+            () => sender.SendConfirmationLinkAsync(user, "victim@example.test", "https://example.test/confirm"),
+            () => sender.SendAccountExistsAsync("victim@example.test", "https://example.test/login"),
+            () => sender.SendOrganizationInvitationAsync("member@example.test", "https://example.test/invite")
+        })
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(send);
+        }
+
+        Assert.Equal(["server.example.test", "server.example.test", "server.example.test", "server.example.test", "organization.example.test"], resolved);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

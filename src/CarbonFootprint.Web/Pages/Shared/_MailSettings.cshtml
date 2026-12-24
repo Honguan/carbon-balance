@@ -6,7 +6,7 @@
             <span class="workspace-step">設定</span>
             <div>
                 <h2 class="h4">SMTP 郵件服務</h2>
-                <p>設定本組織寄送邀請、Email 確認與密碼重設信件的 SMTP 服務。密碼不會回填或顯示。</p>
+                <p>設定本組織寄送成員邀請的 SMTP 服務。帳號確認與密碼重設信一律由系統的郵件服務寄出。密碼不會回填或顯示。</p>
             </div>
         </div>
 
@@ -34,7 +34,7 @@
                         <input class="form-control" id="mailUsername" name="username" value="@Model.MailUsername" maxlength="320" autocomplete="username" />
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label" for="mailPassword">密碼（留白代表維持原密碼）</label>
+                        <label class="form-label" for="mailPassword">密碼（主機與帳號未變更時，留白代表維持原密碼）</label>
                         <input class="form-control" id="mailPassword" name="password" type="password" maxlength="1000" autocomplete="new-password" />
                     </div>
                     <div class="col-md-6">

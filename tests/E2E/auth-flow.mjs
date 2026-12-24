@@ -204,7 +204,16 @@ try {
     }
     await page.getByRole("button", { name: "建立帳號並寄送確認信" }).click();
     await expectUrl(page, "/Identity/Account/Login", "Registration did not return to login");
-    await page.getByText(/(初始管理者|帳號)已建立/).waitFor({ state: "visible" });
+    await page.getByText(/初始管理者已建立|註冊已受理/).waitFor({ state: "visible" });
+
+    await page.goto(`${baseUrl}/Identity/Account/Register`, { waitUntil: "domcontentloaded" });
+    await page.locator('input[name="Input.DisplayName"]').fill("E2E 重複註冊");
+    await page.locator('input[name="Input.Email"]').fill(testEmail);
+    await page.locator('input[name="Input.Password"]').fill(testPassword);
+    await page.locator('input[name="Input.ConfirmPassword"]').fill(testPassword);
+    await page.getByRole("button", { name: "建立帳號並寄送確認信" }).click();
+    await expectUrl(page, "/Identity/Account/Login", "A repeated registration revealed the existing account");
+    await page.getByText("註冊已受理").waitFor({ state: "visible" });
 
     await page.locator('input[name="Input.Identifier"]').fill(testEmail);
     await page.locator('input[name="Input.Password"]').fill(testPassword);
