@@ -15,12 +15,15 @@ using static CarbonFootprint.Integration.Tests.PostgreSqlPersistenceTests;
 namespace CarbonFootprint.Integration.Tests;
 
 /// <summary>
-/// The global catalogue is shared database state, so these tests live in one class (run sequentially) and use names
+/// The global catalogue is shared database state, so tests that synchronize or read it share one sequential collection and use names
 /// unique to each run; a synchronization withdraws every catalogue record missing from its download, including other
 /// tests' records, so assertions only look at this test's own records.
 /// </summary>
+[Collection(Catalogue)]
 public sealed class GlobalFactorCatalogueTests
 {
+    internal const string Catalogue = "global-factor-catalogue";
+
     private static string Unique(string name) => $"{name}-{Guid.NewGuid():N}";
     private static string Sha(char c) => new(c, 64);
 
