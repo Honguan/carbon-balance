@@ -617,6 +617,12 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_audit_events");
 
+                    b.HasIndex("OrganizationId", "CorrelationId")
+                        .HasDatabaseName("ix_audit_events_organization_id_correlation_id");
+
+                    b.HasIndex("OrganizationId", "ResourceId")
+                        .HasDatabaseName("ix_audit_events_organization_id_resource_id");
+
                     b.HasIndex("OrganizationId", "Timestamp")
                         .HasDatabaseName("ix_audit_events_organization_id_timestamp");
 

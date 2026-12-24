@@ -23,7 +23,14 @@ public sealed class ActivityDataService(
         OperationContext context, ActivityInput input, Guid? supersedesActivityId, CancellationToken cancellationToken)
     {
         if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false)) return OperationResult.Forbidden;
+        return await AddAsync(context, input, supersedesActivityId, new ReferenceData(), saveNow: true, cancellationToken);
+    }
 
+    /// <summary>Validates one input and tracks its activity and audit records; without <c>saveNow</c> the caller saves.</summary>
+    private async Task<OperationResult> AddAsync(
+        OperationContext context, ActivityInput input, Guid? supersedesActivityId, ReferenceData references, bool saveNow,
+        CancellationToken cancellationToken)
+    {
         var organizationId = OrganizationId;
         var existing = supersedesActivityId.HasValue
             ? await db.ActivityData.SingleOrDefaultAsync(
@@ -36,15 +43,16 @@ public sealed class ActivityDataService(
             return Invalid("請先建立盤查版本並選擇已發布排放係數。");
         }
 
-        var project = await db.InventoryProjectVersions.SingleOrDefaultAsync(
-            item => item.Id == input.InventoryProjectVersionId && item.OrganizationId == organizationId, cancellationToken);
-        var factor = await db.EmissionFactorVersions.SingleOrDefaultAsync(
+        var project = await references.GetAsync(("project", input.InventoryProjectVersionId), () => db.InventoryProjectVersions.SingleOrDefaultAsync(
+            item => item.Id == input.InventoryProjectVersionId && item.OrganizationId == organizationId, cancellationToken));
+        var factor = await references.GetAsync(("factor", input.FactorVersionId), () => db.EmissionFactorVersions.SingleOrDefaultAsync(
             item => item.Id == input.FactorVersionId && (item.OrganizationId == organizationId || item.OrganizationId == null)
                 && item.PublicationStatus == FactorPublicationStatus.Published.ToString(),
-            cancellationToken);
+            cancellationToken));
         if (project is null || factor is null) return Invalid("所選盤查版本或排放係數不存在於目前組織。");
         if (factor.OrganizationId is null && existing?.FactorVersionId != factor.Id
-            && await db.OrganizationFactorSettings.SingleOrDefaultAsync(item => item.FactorId == factor.FactorId, cancellationToken) is { } setting)
+            && await references.GetAsync(("setting", factor.FactorId), () => db.OrganizationFactorSettings.SingleOrDefaultAsync(
+                item => item.FactorId == factor.FactorId, cancellationToken)) is { } setting)
         {
             // Settings govern new selections; an activity keeping its current factor stays editable.
             if (setting.Hidden) return Invalid("此全域係數已被組織隱藏，不可用於新活動。");
@@ -55,8 +63,8 @@ public sealed class ActivityDataService(
         }
         if (!AllowsEditing(project)) return Invalid("盤查已送審或核准，不可再新增活動資料。");
 
-        var stageDeclaration = await db.LifecycleStageDeclarations.SingleOrDefaultAsync(
-            item => item.InventoryProjectVersionId == project.Id && item.LifecycleStage == (int)input.LifecycleStage, cancellationToken);
+        var stageDeclaration = await references.GetAsync(("stage", project.Id, input.LifecycleStage), () => db.LifecycleStageDeclarations.SingleOrDefaultAsync(
+            item => item.InventoryProjectVersionId == project.Id && item.LifecycleStage == (int)input.LifecycleStage, cancellationToken));
         if (stageDeclaration is null || !stageDeclaration.IsApplicable) return Invalid("不適用階段不可新增活動數據。");
 
         var factorVersion = new EmissionFactorVersion(
@@ -68,10 +76,10 @@ public sealed class ActivityDataService(
 
         if (input.AllocationPoolId is { } poolId)
         {
-            var pool = await db.AllocationPools.AsNoTracking().SingleOrDefaultAsync(
-                item => item.Id == poolId && item.Status == Domain.Modules.Allocation.AllocationPoolStatus.Approved.ToString(), cancellationToken);
-            var share = pool is null ? null : await db.AllocationPoolShares.AsNoTracking().SingleOrDefaultAsync(
-                item => item.AllocationPoolId == pool.Id && item.ProductVersionId == project.ProductVersionId, cancellationToken);
+            var pool = await references.GetAsync(("pool", poolId), () => db.AllocationPools.AsNoTracking().SingleOrDefaultAsync(
+                item => item.Id == poolId && item.Status == Domain.Modules.Allocation.AllocationPoolStatus.Approved.ToString(), cancellationToken));
+            var share = pool is null ? null : await references.GetAsync(("share", pool.Id, project.ProductVersionId), () => db.AllocationPoolShares.AsNoTracking().SingleOrDefaultAsync(
+                item => item.AllocationPoolId == pool.Id && item.ProductVersionId == project.ProductVersionId, cancellationToken));
             if (share is null) return Invalid("所選分配池未核准、已被取代或不包含此盤查的產品。");
             input = input with { AllocationFactor = share.Share };
         }
@@ -80,18 +88,19 @@ public sealed class ActivityDataService(
         if (input.QualityAssessment is { } quality && quality.Validate() is { Count: > 0 } qualityErrors)
             return OperationResult.Invalid("activity", qualityErrors);
         if (input.TransportLeg is { IsEmpty: true }) input = input with { TransportLeg = null };
+        HashSet<(string, int)>? chainLegs = null;
         if (input.TransportLeg is { } leg)
         {
             if (!ActivityAmountFormula.IsTransport(input.ActivityKind)) return Invalid("只有運輸活動可以設定運輸路段。");
             var legErrors = leg.Validate();
             if (legErrors.Count > 0) return OperationResult.Invalid("activity", legErrors);
             leg = leg.Normalize();
-            var chainLegs = await db.ActivityData.AsNoTracking()
+            chainLegs = await references.GetAsync(("legs", project.Id), async () => (await db.ActivityData.AsNoTracking()
                 .Where(item => item.InventoryProjectVersionId == project.Id && item.RetiredAt == null && item.TransportLegJson != null
                     && item.Id != supersedesActivityId)
-                .Select(item => item.TransportLegJson!).ToArrayAsync(cancellationToken);
-            if (chainLegs.Select(json => JsonSerializer.Deserialize<TransportLeg>(json)!)
-                .Any(item => item.ChainName == leg.ChainName && item.Sequence == leg.Sequence))
+                .Select(item => item.TransportLegJson!).ToArrayAsync(cancellationToken))
+                .Select(json => JsonSerializer.Deserialize<TransportLeg>(json)!).Select(item => (item.ChainName, item.Sequence)).ToHashSet());
+            if (chainLegs.Contains((leg.ChainName, leg.Sequence)))
                 return Invalid($"運輸鏈「{leg.ChainName}」已有第 {leg.Sequence} 段。");
             input = input with { TransportLeg = leg };
         }
@@ -113,17 +122,17 @@ public sealed class ActivityDataService(
 
         try
         {
-            var unitCatalogueVersion = UnitCatalogue.ResolveVersion(await db.ActivityData
+            var unitCatalogueVersion = await references.GetAsync(("unit-version", project.Id), async () => UnitCatalogue.ResolveVersion(await db.ActivityData
                 .Where(item => item.InventoryProjectVersionId == project.Id && item.RetiredAt == null)
-                .Select(item => item.ConversionRuleVersion).Distinct().ToArrayAsync(cancellationToken));
+                .Select(item => item.ConversionRuleVersion).Distinct().ToArrayAsync(cancellationToken)));
             var derived = ActivityAmountFormula.Derive(
                 input.ActivityKind, input.RawValue, input.RawUnitCode!, input.TransportDistanceKm, input.TransportWeightKg,
                 input.UseLifetime, input.UseFrequency, input.UseConsumptionPerUse);
             var canonicalUnitCode = ActivityAmountFormula.IsTransport(input.ActivityKind) ? derived.UnitCode : input.CanonicalUnitCode!;
-            var unitRecords = await db.Units
+            var unitRecords = await references.GetAsync(("units", unitCatalogueVersion, derived.UnitCode, canonicalUnitCode), () => db.Units
                 .Where(item => item.CatalogueVersion == unitCatalogueVersion
                     && (item.Code == derived.UnitCode || item.Code == canonicalUnitCode))
-                .ToArrayAsync(cancellationToken);
+                .ToArrayAsync(cancellationToken));
             var catalogue = new UnitCatalogue(unitCatalogueVersion, unitRecords.Select(item => new UnitDefinition(
                 item.Id, item.Code, item.Dimension, item.ScaleToCanonical, item.OffsetToCanonical, item.CanonicalCode, item.CatalogueVersion,
                 item.AliasesCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
@@ -175,7 +184,8 @@ public sealed class ActivityDataService(
                 EvidenceSha256 = null
             });
             OperationAudit.AppendTracked(db, context, organizationId, "activity.version.created", ActivityResource, newActivityId);
-            await db.SaveChangesAsync(cancellationToken);
+            if (input.TransportLeg is { } added) chainLegs?.Add((added.ChainName, added.Sequence));
+            if (saveNow) await db.SaveChangesAsync(cancellationToken);
             return OperationResult.Success(
                 existing is null ? "活動數據已保存。" : "活動數據已更正；舊資料與佐證保留，新版本請重新附上適用佐證。", project.Id);
         }
@@ -187,6 +197,30 @@ public sealed class ActivityDataService(
         catch (InvalidOperationException exception)
         {
             return Invalid(exception.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<OperationResult>> SaveManyAsync(
+        OperationContext context, IReadOnlyList<ActivityInput> inputs, CancellationToken cancellationToken)
+    {
+        if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false))
+            return [.. inputs.Select(_ => OperationResult.Forbidden)];
+        var references = new ReferenceData();
+        var results = new List<OperationResult>(inputs.Count);
+        foreach (var input in inputs) results.Add(await AddAsync(context, input, null, references, saveNow: false, cancellationToken));
+        await db.SaveChangesAsync(cancellationToken);
+        return results;
+    }
+
+    /// <summary>Reference rows read during one save call, keyed by kind and id.</summary>
+    private sealed class ReferenceData
+    {
+        private readonly Dictionary<object, object?> _values = [];
+
+        public async Task<T> GetAsync<T>(object key, Func<Task<T>> load)
+        {
+            if (!_values.TryGetValue(key, out var value)) _values[key] = value = await load();
+            return (T)value!;
         }
     }
 

@@ -101,7 +101,7 @@ public sealed class OverviewModel(
         }
         OpenFindings = (await db.InventoryReviewFindings.AsNoTracking().Where(item => item.InventoryProjectVersionId == project.Id)
             .OrderBy(item => item.CreatedAt).ToArrayAsync(cancellationToken)).Where(item => ReviewFindingCodes.IsOpen(item.Status)).ToArray();
-        Impacts = (await ChangeImpactQuery.ListAsync(db, cancellationToken)).Where(item => item.ProjectVersionId == project.Id).ToArray();
+        Impacts = await ChangeImpactQuery.ListAsync(db, cancellationToken, project.Id);
         Actions = await NextActionsAsync();
         return Page();
     }

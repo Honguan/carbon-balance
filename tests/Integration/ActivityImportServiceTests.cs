@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using CarbonFootprint.Application.Imports;
 using CarbonFootprint.Application.Operations;
@@ -5,11 +6,12 @@ using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Xunit.Abstractions;
 using static CarbonFootprint.Integration.Tests.ActivityDataServiceTests;
 
 namespace CarbonFootprint.Integration.Tests;
 
-public sealed class ActivityImportServiceTests
+public sealed class ActivityImportServiceTests(ITestOutputHelper output)
 {
     private static string Row(Guid factorId, string value = "2", string stage = "RawMaterial") =>
         $"{stage},Material,Steel,supplier,,measured,supplier,meter,invoice-1,{value},kg,kg,,,,,,{factorId},1,false,,primary\n";
@@ -60,6 +62,25 @@ public sealed class ActivityImportServiceTests
     }
 
     [Fact]
+    public async Task FullSizeFile_CommitsWellInsideTheMultipartDeadline()
+    {
+        var fixture = await SeedAsync("Draft");
+        var file = Csv(Enumerable.Range(1, ActivityImportTemplate.MaxRows).Select(index => Row(fixture.FactorId, $"{index}.5")).ToArray());
+
+        var elapsed = Stopwatch.StartNew();
+        var outcome = await ImportAsync(fixture, file, commit: true);
+        elapsed.Stop();
+        output.WriteLine($"{ActivityImportTemplate.MaxRows} rows committed in {elapsed.Elapsed.TotalSeconds:F1} s");
+
+        Assert.Equal((ActivityImportTemplate.MaxRows, true), (outcome.AcceptedRows, outcome.Committed));
+        await using var verify = Db(fixture.OrganizationId);
+        Assert.Equal(ActivityImportTemplate.MaxRows, await verify.ActivityData.CountAsync());
+        Assert.Equal(ActivityImportTemplate.MaxRows, await verify.AuditEvents.Where(item => item.Action == "activity.version.created")
+            .Select(item => item.ResourceId).Distinct().CountAsync());
+        Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(45));
+    }
+
+    [Fact]
     public async Task OneBadRow_RejectsTheWholeBatch_WithStableCodesPerRowAndField()
     {
         var fixture = await SeedAsync("Draft");
@@ -80,6 +101,22 @@ public sealed class ActivityImportServiceTests
         await using var verify = Db(fixture.OrganizationId);
         Assert.False(await verify.ActivityData.AnyAsync());
         Assert.Equal("Rejected", (await verify.ActivityImportBatches.AsNoTracking().SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task OneBadRowInALaterSaveBatch_RollsBackTheEarlierBatches()
+    {
+        var fixture = await SeedAsync("Draft");
+        var rows = Enumerable.Range(1, 250).Select(index => Row(fixture.FactorId, $"{index}")).ToArray();
+        rows[149] = Row(fixture.FactorId, stage: "Distribution");
+
+        var outcome = await ImportAsync(fixture, Csv(rows), commit: true);
+
+        Assert.Equal((151, null, "IMP-ROW-REJECTED", "不適用階段不可新增活動數據。"),
+            (Assert.Single(outcome.Errors).Row, outcome.Errors[0].Column, outcome.Errors[0].Code, outcome.Errors[0].Message));
+        await using var verify = Db(fixture.OrganizationId);
+        Assert.False(await verify.ActivityData.AnyAsync());
+        Assert.Equal("activity.import.rejected", (await verify.AuditEvents.AsNoTracking().SingleAsync()).Action);
     }
 
     [Fact]

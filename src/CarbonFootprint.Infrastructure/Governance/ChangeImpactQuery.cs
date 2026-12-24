@@ -27,7 +27,7 @@ public sealed record ChangeImpactRow(
 
 /// <summary>
 /// Lists inventory versions affected by governed changes. Read-only; terminal versions (superseded, expired, revoked) are
-/// left out because they can no longer be relied on anyway.
+/// left out because they can no longer be relied on anyway. <c>projectVersionId</c> limits the list to one inventory version.
 /// </summary>
 public static class ChangeImpactQuery
 {
@@ -36,11 +36,12 @@ public static class ChangeImpactQuery
         nameof(InventoryWorkflowStatus.Superseded), nameof(InventoryWorkflowStatus.Expired), nameof(InventoryWorkflowStatus.Revoked)
     ];
 
-    public static async Task<IReadOnlyList<ChangeImpactRow>> ListAsync(CarbonFootprintDbContext db, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<ChangeImpactRow>> ListAsync(
+        CarbonFootprintDbContext db, CancellationToken cancellationToken, Guid? projectVersionId = null)
     {
         var projects = await (from project in db.InventoryProjectVersions.AsNoTracking()
                               join product in db.ProductVersions.AsNoTracking() on project.ProductVersionId equals product.Id
-                              where !Terminal.Contains(project.WorkflowStatus)
+                              where !Terminal.Contains(project.WorkflowStatus) && (projectVersionId == null || project.Id == projectVersionId)
                               select new { Project = project, product.NameZhTw }).ToArrayAsync(cancellationToken);
         var projectIds = projects.Select(item => item.Project.Id).ToArray();
         var latestRuns = (await db.CalculationRuns.AsNoTracking().Where(item => projectIds.Contains(item.ProjectVersionId))
@@ -51,17 +52,19 @@ public static class ChangeImpactQuery
             .Where(item => projectIds.Contains(item.InventoryProjectVersionId) && item.RetiredAt == null)
             .Select(item => new { item.Id, item.InventoryProjectVersionId, item.Name, item.FactorVersionId, item.EvidenceSha256 })
             .ToArrayAsync(cancellationToken);
+        var activitiesByProject = activities.ToLookup(item => item.InventoryProjectVersionId);
         var factorIds = activities.Select(item => item.FactorVersionId).Distinct().ToArray();
         var factors = await db.EmissionFactorVersions.AsNoTracking().Where(item => factorIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, cancellationToken);
         var published = FactorPublicationStatus.Published.ToString();
-        var successors = await db.EmissionFactorVersions.AsNoTracking()
+        var successors = (await db.EmissionFactorVersions.AsNoTracking()
             .Where(item => item.SupersedesVersionId != null && factorIds.Contains(item.SupersedesVersionId.Value) && item.PublicationStatus == published)
             .Select(item => new { Superseded = item.SupersedesVersionId!.Value, item.Id, item.VersionNumber })
-            .ToArrayAsync(cancellationToken);
+            .ToArrayAsync(cancellationToken)).ToLookup(item => item.Superseded);
         var pcrIds = projects.Where(item => item.Project.PcrVersionId != null).Select(item => item.Project.PcrVersionId!.Value).Distinct().ToArray();
         var pcrs = await db.PcrVersions.AsNoTracking().Where(item => pcrIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
-        var stageRules = await db.PcrStageRules.AsNoTracking().Where(item => pcrIds.Contains(item.PcrVersionId)).ToArrayAsync(cancellationToken);
+        var stageRules = (await db.PcrStageRules.AsNoTracking().Where(item => pcrIds.Contains(item.PcrVersionId)).ToArrayAsync(cancellationToken))
+            .ToLookup(item => item.PcrVersionId);
         var activityIds = activities.Select(item => item.Id).ToArray();
         var evidence = await (from link in db.EvidenceLinks.AsNoTracking()
                               join version in db.EvidenceDocumentVersions.AsNoTracking() on link.DocumentVersionId equals version.Id
@@ -76,19 +79,19 @@ public static class ChangeImpactQuery
             void Add(ChangeImpactReason reason, string subject, string detail) =>
                 rows.Add(new(project.Id, productName, project.VersionNumber, project.WorkflowStatus, run?.Id, reason, subject, detail));
 
-            foreach (var group in activities.Where(item => item.InventoryProjectVersionId == project.Id).GroupBy(item => item.FactorVersionId))
+            foreach (var group in activitiesByProject[project.Id].GroupBy(item => item.FactorVersionId))
             {
                 if (!factors.TryGetValue(group.Key, out var factor)) continue;
                 var subject = $"{factor.Name} 第 {factor.VersionNumber} 版";
                 if (factor.PublicationStatus == FactorPublicationStatus.Withdrawn.ToString())
                     Add(ChangeImpactReason.FactorWithdrawn, subject, $"{group.Count()} 筆活動使用已撤回係數");
-                foreach (var successor in successors.Where(item => item.Superseded == group.Key))
+                foreach (var successor in successors[group.Key])
                     Add(ChangeImpactReason.FactorSuperseded, subject, $"已由第 {successor.VersionNumber} 版取代；{group.Count()} 筆活動受影響");
             }
 
             if (project.PcrVersionId is { } pcrId && pcrs.TryGetValue(pcrId, out var pcr))
             {
-                var ruleSet = PcrRuleSetMapper.ToRuleSet(pcr, stageRules.Where(rule => rule.PcrVersionId == pcrId))
+                var ruleSet = PcrRuleSetMapper.ToRuleSet(pcr, stageRules[pcrId])
                     with
                 { PublicationStatus = Enum.Parse<PcrPublicationStatus>(pcr.PublicationStatus) };
                 var subject = $"{pcr.RegistrationNumber} 第 {pcr.VersionNumber} 版";
@@ -105,7 +108,7 @@ public static class ChangeImpactQuery
             if (run is not null && run.UnitCatalogueVersion != UnitCatalogue.CurrentVersion)
                 Add(ChangeImpactReason.UnitCatalogueChanged, run.UnitCatalogueVersion, $"計算使用單位目錄 {run.UnitCatalogueVersion}，目前版本為 {UnitCatalogue.CurrentVersion}");
 
-            foreach (var activity in activities.Where(item => item.InventoryProjectVersionId == project.Id))
+            foreach (var activity in activitiesByProject[project.Id])
             {
                 var linked = evidenceByActivity[activity.Id].ToArray();
                 var unclean = linked.Where(item => item.ScanStatus != MalwareScanStatus.Clean.ToString()).Select(item => item.OriginalFileName).ToArray();

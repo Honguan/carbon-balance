@@ -18,7 +18,7 @@ else
     }
     @if (Model.InvalidRunIds.Count > 0)
     {
-        <p class="alert alert-danger" role="alert">@Model.InvalidRunIds.Count 筆計算快照無法驗證，已停用其匯出。請由管理者從可信備份或原始雜湊驗證後還原；其他有效版本仍可使用。</p>
+        <p class="alert alert-danger" role="alert">本頁有 @Model.InvalidRunIds.Count 筆計算快照無法驗證，已停用其匯出。請由管理者從可信備份或原始雜湊驗證後還原；其他有效版本仍可使用。</p>
     }
     <div class="table-responsive">
         <table class="table">
@@ -75,4 +75,18 @@ else
             </tbody>
         </table>
     </div>
+    @if (Model.RunPageCount > 1)
+    {
+        <p>共 @Model.RunTotal 筆計算，第 @Model.RunPage／@Model.RunPageCount 頁（每頁 @ReportsModel.PageSize 筆，由新到舊）。</p>
+        <nav aria-label="計算版本分頁" class="d-flex gap-2">
+            @if (Model.RunPage > 1)
+            {
+                <a class="btn btn-outline-secondary" asp-page="/Reports" asp-route-runPage="@(Model.RunPage - 1)">上一頁</a>
+            }
+            @if (Model.RunPage < Model.RunPageCount)
+            {
+                <a class="btn btn-outline-secondary" asp-page="/Reports" asp-route-runPage="@(Model.RunPage + 1)">下一頁</a>
+            }
+        </nav>
+    }
 }
