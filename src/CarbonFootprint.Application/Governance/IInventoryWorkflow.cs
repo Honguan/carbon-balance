@@ -14,7 +14,10 @@ public sealed record VerificationRequest(
 
 /// <summary>The verifier's working record and conclusion. The signed statement itself is an evidence document linked to the verification.</summary>
 public sealed record VerificationConclusion(
-    InventoryWorkflowStatus Decision, string? SamplingPlan, string? SamplingRecords, string? ChecklistSummary, string? Statement);
+    InventoryWorkflowStatus Decision, string? SamplingPlan, string? ChecklistSummary, string? Statement);
+
+/// <summary>One sampled record: why it was chosen, how it was checked and what was found. Supporting files are evidence linked to the sample.</summary>
+public sealed record VerificationSampleInput(string? TargetType, Guid? TargetId, string? Reason, string? Procedure, string? Result);
 
 /// <summary>
 /// Every inventory state change, finding and verification step. Transitions come from <see cref="InventoryWorkflow.Transitions"/>,
@@ -46,6 +49,12 @@ public interface IInventoryWorkflow
 
     Task<OperationResult> StartVerificationAsync(OperationContext context, Guid projectVersionId, uint rowVersion, CancellationToken cancellationToken);
 
+    Task<OperationResult> AddSampleAsync(OperationContext context, Guid projectVersionId, VerificationSampleInput input, CancellationToken cancellationToken);
+
+    /// <summary>Withdraws a sample recorded by mistake; the row stays on record.</summary>
+    Task<OperationResult> RemoveSampleAsync(OperationContext context, Guid projectVersionId, Guid sampleId, CancellationToken cancellationToken);
+
+    /// <summary>Concludes the verification; needs at least one recorded sample.</summary>
     Task<OperationResult> ConcludeVerificationAsync(
         OperationContext context, Guid projectVersionId, VerificationConclusion conclusion, uint rowVersion, CancellationToken cancellationToken);
 

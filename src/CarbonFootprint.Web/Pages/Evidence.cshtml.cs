@@ -1,9 +1,11 @@
 using CarbonFootprint.Application.Inventories;
 using CarbonFootprint.Application.Operations;
+using CarbonFootprint.Domain.Modules.Allocation;
 using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Organizations;
+using CarbonFootprint.Domain.Modules.Standards;
 using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Identity;
 using CarbonFootprint.Infrastructure.Persistence;
@@ -16,7 +18,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CarbonFootprint.Web.Pages;
 
-/// <summary>Evidence documents of one activity or factor. Reads only; every change goes through <see cref="IEvidenceDocuments"/>.</summary>
+/// <summary>Evidence documents of one record of a type in <see cref="EvidenceTargetTypes"/>. Reads only; every change goes through <see cref="IEvidenceDocuments"/>.</summary>
 [Authorize]
 public sealed class EvidenceModel(
     CarbonFootprintDbContext db, IEvidenceDocuments evidence, IAuthorizationService authorization,
@@ -144,6 +146,42 @@ public sealed class EvidenceModel(
                 ProjectVersionId = verification.InventoryProjectVersionId;
                 CanEdit = verification.ConcludedAt is null && Guid.TryParse(users.GetUserId(User), out var actor) && actor == verification.VerifierUserId
                     && await IsAllowedAsync(OrganizationPermission.VerifyInventory);
+                break;
+            case EvidenceTargetTypes.VerificationSample:
+                var sampled = await (from sample in db.InventoryVerificationSamples.AsNoTracking()
+                                     join owner in db.InventoryVerifications.AsNoTracking() on sample.VerificationId equals owner.Id
+                                     where sample.Id == TargetId
+                                     select new { sample.Procedure, sample.RemovedAt, owner.InventoryProjectVersionId, owner.ConcludedAt, owner.VerifierUserId })
+                    .SingleOrDefaultAsync(cancellationToken);
+                if (sampled is null) return false;
+                TargetName = $"抽樣項目：{sampled.Procedure}";
+                ProjectVersionId = sampled.InventoryProjectVersionId;
+                CanEdit = sampled.RemovedAt is null && sampled.ConcludedAt is null
+                    && Guid.TryParse(users.GetUserId(User), out var sampler) && sampler == sampled.VerifierUserId
+                    && await IsAllowedAsync(OrganizationPermission.VerifyInventory);
+                break;
+            case EvidenceTargetTypes.PcrVersion:
+                var pcr = await db.PcrVersions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == TargetId, cancellationToken);
+                if (pcr is null) return false;
+                TargetName = $"PCR {pcr.RegistrationNumber} 第 {pcr.VersionNumber} 版";
+                CanEdit = pcr.PublicationStatus == PcrPublicationStatus.Draft.ToString() && await IsAllowedAsync(OrganizationPermission.ManageFactors);
+                break;
+            case EvidenceTargetTypes.AllocationPool:
+                var pool = await db.AllocationPools.AsNoTracking().SingleOrDefaultAsync(item => item.Id == TargetId, cancellationToken);
+                if (pool is null) return false;
+                TargetName = $"分配池「{pool.Name}」第 {pool.VersionNumber} 版";
+                CanEdit = pool.Status == AllocationPoolStatus.Draft.ToString() && await IsAllowedAsync(OrganizationPermission.EditInventory);
+                break;
+            case EvidenceTargetTypes.CalculationRun:
+                var calculated = await (from run in db.CalculationRuns.AsNoTracking()
+                                        join owner in db.InventoryProjectVersions.AsNoTracking() on run.ProjectVersionId equals owner.Id
+                                        where run.Id == TargetId
+                                        select new { owner.Id, owner.WorkflowStatus }).SingleOrDefaultAsync(cancellationToken);
+                if (calculated is null) return false;
+                TargetName = $"計算 {TargetId.ToString("N")[..8]}";
+                ProjectVersionId = calculated.Id;
+                CanEdit = InventoryWorkflow.AllowsEditing(Enum.Parse<InventoryWorkflowStatus>(calculated.WorkflowStatus))
+                    && await IsAllowedAsync(OrganizationPermission.EditInventory);
                 break;
             default:
                 return false;

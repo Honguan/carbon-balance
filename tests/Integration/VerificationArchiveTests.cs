@@ -69,6 +69,23 @@ public sealed class VerificationArchiveTests
     }
 
     [Fact]
+    public async Task RunEvidence_AppearsInReviewRecords_AndLeavesTheEvidenceIndexUnchanged()
+    {
+        var (organizationId, _, runId, _, _) = await SeedCalculatedAsync();
+        await using var db = CreateContext(organizationId);
+        var before = Read((await new AuditArchive(db, new Scope(organizationId)).BuildAsync(runId, default))!.Bytes);
+        InventoryServices.AddEvidence(db, organizationId, runId, new string('7', 64), "workings.xlsx", targetType: "CalculationRun");
+        await db.SaveChangesAsync();
+
+        var after = Read((await new AuditArchive(db, new Scope(organizationId)).BuildAsync(runId, default))!.Bytes);
+        Assert.Equal(before["evidence-index.csv"], after["evidence-index.csv"]);
+        using var review = System.Text.Json.JsonDocument.Parse(after["review-records.json"]);
+        var entry = Assert.Single(review.RootElement.GetProperty("supportingEvidence").EnumerateArray());
+        Assert.Equal("CalculationRun", entry.GetProperty("targetType").GetString());
+        Assert.Equal(new string('7', 64), entry.GetProperty("sha256").GetString());
+    }
+
+    [Fact]
     public async Task ArchiveDownload_IsAuthorizedAndAuditedWithTheArchiveDigest()
     {
         var (organizationId, _, runId, _, _) = await SeedCalculatedAsync();

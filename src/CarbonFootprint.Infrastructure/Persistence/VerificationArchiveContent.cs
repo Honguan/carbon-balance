@@ -158,7 +158,34 @@ internal static class VerificationArchiveContent
             .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToArrayAsync(cancellationToken);
         var verifications = await db.InventoryVerifications.AsNoTracking().Where(item => item.InventoryProjectVersionId == run.ProjectVersionId)
             .OrderBy(item => item.RequestedAt).ThenBy(item => item.Id).ToArrayAsync(cancellationToken);
+        var verificationIds = verifications.Select(item => item.Id).ToArray();
+        var samples = await db.InventoryVerificationSamples.AsNoTracking().Where(item => verificationIds.Contains(item.VerificationId))
+            .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToArrayAsync(cancellationToken);
         var project = await db.InventoryProjectVersions.AsNoTracking().SingleAsync(item => item.Id == run.ProjectVersionId, cancellationToken);
+        var poolIds = activities.Select(item => item.TryGetProperty("allocationPool", out var pool) && pool.ValueKind == JsonValueKind.Object
+            ? pool.GetProperty("poolId").GetGuid() : (Guid?)null).Where(id => id is not null).Select(id => id!.Value).Distinct().ToArray();
+        var pcrIds = project.PcrVersionId is { } pcrId ? new[] { pcrId } : [];
+        var supporting = new List<Dictionary<string, object?>>();
+        foreach (var (type, ids) in new (string, Guid[])[]
+                 {
+                     (EvidenceTargetTypes.AllocationPool, poolIds), (EvidenceTargetTypes.CalculationRun, [run.Id]),
+                     (EvidenceTargetTypes.PcrVersion, pcrIds), (EvidenceTargetTypes.VerificationSample, samples.Select(item => item.Id).ToArray())
+                 })
+        {
+            supporting.AddRange((await EvidenceIndex.ReadAsync(db, type, ids, cancellationToken))
+                .OrderBy(item => item.TargetId).ThenBy(item => item.DocumentVersionId).Select(item => new Dictionary<string, object?>
+                {
+                    ["targetType"] = type,
+                    ["targetId"] = item.TargetId,
+                    ["documentVersionId"] = item.DocumentVersionId,
+                    ["version"] = item.VersionNumber,
+                    ["category"] = item.Category,
+                    ["fileName"] = item.OriginalFileName,
+                    ["sha256"] = item.Sha256,
+                    ["scanStatus"] = item.ScanStatus,
+                    ["retentionLockedAt"] = item.RetentionLockedAt
+                }));
+        }
         var review = AuditWriter.Canonical(new Dictionary<string, object?>
         {
             ["note"] = "Review and verification process records as stored at generation time; they describe the inventory version, not calculation inputs.",
@@ -215,12 +242,26 @@ internal static class VerificationArchiveContent
                 ["startedAt"] = item.StartedAt,
                 ["samplingPlan"] = item.SamplingPlan,
                 ["samplingRecords"] = item.SamplingRecords,
+                ["samples"] = samples.Where(sample => sample.VerificationId == item.Id).Select(sample => new Dictionary<string, object?>
+                {
+                    ["id"] = sample.Id,
+                    ["targetType"] = sample.TargetType,
+                    ["targetId"] = sample.TargetId,
+                    ["reason"] = sample.Reason,
+                    ["procedure"] = sample.Procedure,
+                    ["result"] = sample.Result,
+                    ["createdBy"] = sample.CreatedBy,
+                    ["createdAt"] = sample.CreatedAt,
+                    ["removedBy"] = sample.RemovedBy,
+                    ["removedAt"] = sample.RemovedAt
+                }).ToArray(),
                 ["checklistSummary"] = item.ChecklistSummary,
                 ["conclusion"] = item.Conclusion,
                 ["conclusionStatement"] = item.ConclusionStatement,
                 ["statementSha256"] = item.StatementSha256,
                 ["concludedAt"] = item.ConcludedAt
-            }).ToArray()
+            }).ToArray(),
+            ["supportingEvidence"] = supporting
         });
 
         var workbook = ExcelWorkbook.Create(

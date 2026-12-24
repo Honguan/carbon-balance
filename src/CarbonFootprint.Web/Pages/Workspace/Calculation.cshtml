@@ -87,7 +87,7 @@
                 </div>
             </div>
             <dl class="row">
-                <dt class="col-sm-3">計算版本 ID</dt><dd class="col-sm-9"><code>@run.Id</code></dd>
+                <dt class="col-sm-3">計算版本 ID</dt><dd class="col-sm-9"><code>@run.Id</code>｜<a asp-page="/Evidence" asp-route-targetType="CalculationRun" asp-route-targetId="@run.Id">佐證文件</a></dd>
                 <dt class="col-sm-3">輸入資料 SHA-256</dt><dd class="col-sm-9"><code>@run.InputSha256</code></dd>
                 <dt class="col-sm-3">產品總量</dt><dd class="col-sm-9">@FormatReportingDecimal(run.ProductTotal) kgCO2e</dd>
                 <dt class="col-sm-3">引擎／規則／單位版本</dt><dd class="col-sm-9">@run.EngineBuild / @run.RuleSetVersion / @run.UnitCatalogueVersion</dd>

@@ -164,6 +164,7 @@
                                 @pcr.RegistrationNumber 第 @(pcr.VersionNumber) 版：@pcr.Title（@PublicationStatusName(pcr.PublicationStatus)）
                                 <span>｜有效期：@pcr.ValidFrom～@pcr.ValidTo</span>
                                 <span>｜綁定盤查：@(Model.PcrAffectedProjectCounts.GetValueOrDefault(pcr.Id))</span>
+                                <span>｜<a asp-page="/Evidence" asp-route-targetType="PcrVersion" asp-route-targetId="@pcr.Id">佐證文件</a></span>
                                 @if (pcr.DeprecatedAt.HasValue)
                                 {
                                     <span class="text-danger">｜已被取代：@pcr.DeprecationReason</span>

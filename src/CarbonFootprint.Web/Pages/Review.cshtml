@@ -107,8 +107,7 @@
                 <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
                 <label class="form-label" for="sampling-plan">抽樣計畫</label>
                 <textarea class="form-control" id="sampling-plan" name="samplingPlan" maxlength="4000" required></textarea>
-                <label class="form-label" for="sampling-records">抽樣紀錄</label>
-                <textarea class="form-control" id="sampling-records" name="samplingRecords" maxlength="8000" required></textarea>
+                <p class="workspace-help">抽樣結果請先在下方「抽樣項目」逐筆記錄；至少需要一筆才能作成結論。</p>
                 <label class="form-label" for="checklist-summary">查核清單摘要</label>
                 <textarea class="form-control" id="checklist-summary" name="checklistSummary" maxlength="8000" required></textarea>
                 <label class="form-label" for="verification-statement">查驗結論聲明</label>
@@ -154,6 +153,10 @@
         }
     </div>
 </section>
+
+<datalist id="activity-targets">
+    @foreach (var activity in Model.Activities) { <option value="@activity.Id">@activity.Name</option> }
+</datalist>
 
 <section class="card mb-3" aria-labelledby="findings-heading">
     <div class="card-body">
@@ -222,9 +225,14 @@
                     @foreach (var code in ReviewFindingCodes.TargetTypes) { <option value="@code">@Target(code)</option> }
                 </select>
                 <label class="form-label" for="finding-target-id">對象識別碼（整份盤查免填）</label>
-                <input class="form-control" id="finding-target-id" name="targetId" />
+                <input class="form-control" id="finding-target-id" name="targetId" list="activity-targets" />
                 <label class="form-label" for="finding-description">發現內容</label>
                 <textarea class="form-control" id="finding-description" name="description" maxlength="4000" required></textarea>
+                <label class="form-label" for="finding-owner">負責人（選填）</label>
+                <select class="form-select" id="finding-owner" name="ownerUserId">
+                    <option value="">不指定</option>
+                    @foreach (var member in Model.Members) { <option value="@member.UserId">@member.Email</option> }
+                </select>
                 <label class="form-label" for="finding-due">改善期限</label>
                 <input class="form-control" id="finding-due" name="dueDate" type="date" />
                 <button class="btn btn-outline-primary mt-2" type="submit">記錄發現</button>
@@ -289,6 +297,64 @@
                 }
             </dl>
             <a asp-page="/Evidence" asp-route-targetType="@EvidenceTargetTypes.Verification" asp-route-targetId="@verification.Id">查驗文件</a>
+
+            <h3 class="h6 mt-3" id="samples-heading">抽樣項目（@Model.Samples.Count）</h3>
+            @if (Model.Samples.Count > 0)
+            {
+                <div class="table-responsive">
+                    <table class="table" id="verification-samples" aria-labelledby="samples-heading">
+                        <thead><tr><th scope="col">對象</th><th scope="col">抽樣理由</th><th scope="col">查驗程序</th><th scope="col">結果</th><th scope="col">操作</th></tr></thead>
+                        <tbody>
+                            @foreach (var sample in Model.Samples)
+                            {
+                                <tr>
+                                    <td>@Target(sample.TargetType)<br />@(Model.Activities.FirstOrDefault(item => item.Id == sample.TargetId).Name ?? sample.TargetId.ToString())</td>
+                                    <td>@sample.Reason</td>
+                                    <td>@sample.Procedure</td>
+                                    <td>@sample.Result</td>
+                                    <td>
+                                        <a asp-page="/Evidence" asp-route-targetType="@EvidenceTargetTypes.VerificationSample" asp-route-targetId="@sample.Id">佐證</a>
+                                        @if (verifying && Model.CanVerify && Model.IsIndependent)
+                                        {
+                                            <form method="post" asp-page-handler="RemoveSample" asp-route-projectVersionId="@Model.ProjectVersionId">
+                                                <input type="hidden" name="sampleId" value="@sample.Id" />
+                                                <button class="btn btn-sm btn-outline-danger mt-1" type="submit">撤除</button>
+                                            </form>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(verification.SamplingRecords))
+            {
+                <p>@verification.SamplingRecords</p>
+            }
+            else
+            {
+                <p class="workspace-empty">尚未記錄抽樣項目。</p>
+            }
+            @if (verifying && Model.CanVerify && Model.IsIndependent)
+            {
+                <form method="post" asp-page-handler="AddSample" asp-route-projectVersionId="@Model.ProjectVersionId" id="add-sample" class="border rounded p-2">
+                    <h4 class="h6">新增抽樣項目</h4>
+                    <label class="form-label" for="sample-target-type">對象</label>
+                    <select class="form-select" id="sample-target-type" name="targetType">
+                        @foreach (var code in ReviewFindingCodes.TargetTypes) { <option value="@code">@Target(code)</option> }
+                    </select>
+                    <label class="form-label" for="sample-target-id">對象識別碼（整份盤查免填）</label>
+                    <input class="form-control" id="sample-target-id" name="targetId" list="activity-targets" />
+                    <label class="form-label" for="sample-reason">抽樣理由</label>
+                    <textarea class="form-control" id="sample-reason" name="reason" maxlength="2000" required></textarea>
+                    <label class="form-label" for="sample-procedure">查驗程序</label>
+                    <textarea class="form-control" id="sample-procedure" name="procedure" maxlength="4000" required></textarea>
+                    <label class="form-label" for="sample-result">結果</label>
+                    <textarea class="form-control" id="sample-result" name="result" maxlength="4000" required></textarea>
+                    <button class="btn btn-outline-primary mt-2" type="submit">記錄抽樣項目</button>
+                </form>
+            }
         </div>
     </section>
 }

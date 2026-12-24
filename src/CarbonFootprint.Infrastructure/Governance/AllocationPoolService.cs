@@ -1,6 +1,7 @@
 using CarbonFootprint.Application.Inventories;
 using CarbonFootprint.Application.Operations;
 using CarbonFootprint.Domain.Modules.Allocation;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Organizations;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -101,6 +102,7 @@ public sealed class AllocationPoolService(CarbonFootprintDbContext db, IOperatio
         pool.Status = AllocationPoolStatus.Approved.ToString();
         pool.ApprovedBy = context.ActorId;
         pool.ApprovedAt = DateTimeOffset.UtcNow;
+        await EvidenceDocumentService.LockRetentionAsync(db, EvidenceTargetTypes.AllocationPool, [pool.Id], cancellationToken);
         OperationAudit.AppendTracked(db, context, organizationId, "allocation-pool.approved", Resource, pool.Id);
         try
         {

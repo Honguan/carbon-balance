@@ -1,9 +1,11 @@
 using CarbonFootprint.Application.Inventories;
 using CarbonFootprint.Application.Operations;
+using CarbonFootprint.Domain.Modules.Allocation;
 using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Organizations;
+using CarbonFootprint.Domain.Modules.Standards;
 using CarbonFootprint.Infrastructure.Evidence;
 using CarbonFootprint.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -190,6 +192,40 @@ public sealed class EvidenceDocumentService(
                 return verification.ConcludedAt is null && verification.VerifierUserId == context.ActorId
                     ? (null, new Target(null, null, verification.InventoryProjectVersionId))
                     : (OperationResult.Invalid("evidence", "只有被指派的查驗人員可在作成結論前變更查驗文件。"), null);
+            case EvidenceTargetTypes.VerificationSample:
+                if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.VerifyInventory, requireMfa: true)) return (OperationResult.Forbidden, null);
+                var sampled = await (from sample in db.InventoryVerificationSamples.AsNoTracking()
+                                     join owner in db.InventoryVerifications.AsNoTracking() on sample.VerificationId equals owner.Id
+                                     where sample.Id == targetId && sample.RemovedAt == null
+                                     select owner).SingleOrDefaultAsync(cancellationToken);
+                if (sampled is null) return (OperationResult.NotFound, null);
+                return sampled.ConcludedAt is null && sampled.VerifierUserId == context.ActorId
+                    ? (null, new Target(null, null, sampled.InventoryProjectVersionId))
+                    : (OperationResult.Invalid("evidence", "只有被指派的查驗人員可在作成結論前變更抽樣佐證。"), null);
+            case EvidenceTargetTypes.PcrVersion:
+                if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.ManageFactors, requireMfa: false)) return (OperationResult.Forbidden, null);
+                var pcrStatus = await db.PcrVersions.Where(item => item.Id == targetId).Select(item => item.PublicationStatus).SingleOrDefaultAsync(cancellationToken);
+                if (pcrStatus is null) return (OperationResult.NotFound, null);
+                return pcrStatus == PcrPublicationStatus.Draft.ToString()
+                    ? (null, new Target(null, null, null))
+                    : (OperationResult.Invalid("evidence", "PCR 版本已發布或撤回，不可再變更佐證文件。"), null);
+            case EvidenceTargetTypes.AllocationPool:
+                if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false)) return (OperationResult.Forbidden, null);
+                var poolStatus = await db.AllocationPools.Where(item => item.Id == targetId).Select(item => item.Status).SingleOrDefaultAsync(cancellationToken);
+                if (poolStatus is null) return (OperationResult.NotFound, null);
+                return poolStatus == AllocationPoolStatus.Draft.ToString()
+                    ? (null, new Target(null, null, null))
+                    : (OperationResult.Invalid("evidence", "分配池已核准或被取代，不可再變更佐證文件。"), null);
+            case EvidenceTargetTypes.CalculationRun:
+                if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false)) return (OperationResult.Forbidden, null);
+                var calculated = await (from run in db.CalculationRuns.AsNoTracking()
+                                        join owner in db.InventoryProjectVersions.AsNoTracking() on run.ProjectVersionId equals owner.Id
+                                        where run.Id == targetId
+                                        select owner).SingleOrDefaultAsync(cancellationToken);
+                if (calculated is null) return (OperationResult.NotFound, null);
+                return InventoryWorkflow.AllowsEditing(Enum.Parse<InventoryWorkflowStatus>(calculated.WorkflowStatus))
+                    ? (null, new Target(null, null, calculated.Id))
+                    : (OperationResult.Invalid("evidence", "盤查已送審或核准，不可再變更計算版本的佐證文件。"), null);
             default:
                 return (OperationResult.BadRequest, null);
         }
@@ -223,7 +259,9 @@ public sealed class EvidenceDocumentService(
                 EvidenceTargetTypes.Activity => "ActivityDataVersion",
                 EvidenceTargetTypes.Factor => "EmissionFactorVersion",
                 EvidenceTargetTypes.ReviewFinding => "InventoryReviewFinding",
-                _ => "InventoryVerification"
+                EvidenceTargetTypes.Verification => "InventoryVerification",
+                EvidenceTargetTypes.VerificationSample => "InventoryVerificationSample",
+                _ => targetType
             },
                 targetId, OrganizationId, context.ActorId, null, null, "Evidence upload rejected; no file stored",
                 context.CorrelationId, context.SessionReference, "attempt",

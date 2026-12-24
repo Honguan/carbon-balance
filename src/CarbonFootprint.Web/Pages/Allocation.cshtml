@@ -46,6 +46,7 @@
                         <tr><th scope="row">合計</th><td>@pool.TotalBasis</td><td>@view.Shares.Sum(item => item.Share).ToString("0.###############")</td></tr>
                     </tbody>
                 </table>
+                <p><a asp-page="/Evidence" asp-route-targetType="AllocationPool" asp-route-targetId="@pool.Id">佐證文件</a></p>
                 @if (pool.Status == "Draft" && Model.CanApprove)
                 {
                     <form method="post" asp-page-handler="Approve">

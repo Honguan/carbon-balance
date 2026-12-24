@@ -266,7 +266,23 @@ public sealed class InventoryWorkflowServiceTests
         Assert.Equal(OperationStatus.Invalid, (await Run(service => service.StartVerificationAsync(Context(otherVerifier), projectId, Version(organizationId, projectId), default))).Status);
         Assert.True((await Run(service => service.StartVerificationAsync(Context(verifier), projectId, Version(organizationId, projectId), default))).Succeeded);
 
-        var conclusion = new VerificationConclusion(InventoryWorkflowStatus.Verified, "10% sample", "rows 1-5 traced", "all items checked", "Reasonable assurance");
+        var conclusion = new VerificationConclusion(InventoryWorkflowStatus.Verified, "10% sample", "all items checked", "Reasonable assurance");
+        var unsampled = await Run(service => service.ConcludeVerificationAsync(Context(verifier), projectId, conclusion, Version(organizationId, projectId), default));
+        Assert.Contains("抽樣項目", string.Join("", unsampled.Details ?? [unsampled.Message]), StringComparison.Ordinal);
+        var sample = new VerificationSampleInput("InventoryProjectVersion", null, "Largest contributor", "Traced to invoice", "No deviation");
+        foreach (var (actor, input) in new[]
+                 {
+                     (otherVerifier, sample), (verifier, sample with { Result = " " }),
+                     (verifier, sample with { TargetType = "Activity", TargetId = Guid.NewGuid() })
+                 })
+            Assert.Equal(OperationStatus.Invalid, (await Run(service => service.AddSampleAsync(Context(actor), projectId, input, default))).Status);
+        Assert.True((await Run(service => service.AddSampleAsync(Context(verifier), projectId, sample with { Reason = "Recorded by mistake" }, default))).Succeeded);
+        Assert.True((await Run(service => service.AddSampleAsync(Context(verifier), projectId, sample, default))).Succeeded);
+        Guid withdrawnSample;
+        await using (var db = Db(organizationId))
+            withdrawnSample = (await db.InventoryVerificationSamples.SingleAsync(item => item.Reason == "Recorded by mistake")).Id;
+        Assert.True((await Run(service => service.RemoveSampleAsync(Context(verifier), projectId, withdrawnSample, default))).Succeeded);
+        Assert.Equal(OperationStatus.NotFound, (await Run(service => service.RemoveSampleAsync(Context(verifier), projectId, withdrawnSample, default))).Status);
         var unsigned = await Run(service => service.ConcludeVerificationAsync(Context(verifier), projectId, conclusion, Version(organizationId, projectId), default));
         Assert.Contains("簽署查驗聲明", string.Join("", unsigned.Details ?? [unsigned.Message]), StringComparison.Ordinal);
         var statementSha = new string('5', 64);
@@ -276,9 +292,20 @@ public sealed class InventoryWorkflowServiceTests
             InventoryServices.AddEvidence(db, organizationId, verificationId, statementSha, "statement.pdf", "Verification", category: "VerificationStatement");
             await db.SaveChangesAsync();
         }
-        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.ConcludeVerificationAsync(Context(verifier), projectId,
-            conclusion with { SamplingRecords = "" }, Version(organizationId, projectId), default))).Status);
         Assert.True((await Run(service => service.ConcludeVerificationAsync(Context(verifier), projectId, conclusion, Version(organizationId, projectId), default))).Succeeded);
+
+        Assert.Equal(OperationStatus.Invalid, (await Run(service => service.AddSampleAsync(Context(verifier), projectId, sample, default))).Status);
+        await using (var db = Db(organizationId))
+        {
+            Assert.Equal(2, await db.InventoryVerificationSamples.CountAsync());
+            foreach (var sql in new FormattableString[]
+                     {
+                         $"DELETE FROM app.inventory_verification_samples WHERE id = {withdrawnSample}",
+                         $"UPDATE app.inventory_verification_samples SET removed_at = NULL WHERE id = {withdrawnSample}",
+                         $"UPDATE app.inventory_verification_samples SET result = 'changed' WHERE verification_id IS NOT NULL AND organization_id = {organizationId}"
+                     })
+                Assert.Equal("55000", (await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlAsync(sql))).SqlState);
+        }
 
         // An earlier published footprint of the same product.
         Guid earlierId;
@@ -320,6 +347,79 @@ public sealed class InventoryWorkflowServiceTests
             ["inventory.publication.published", "inventory.publication.revoked", "inventory.publication.superseded",
                 "inventory.verification.requested", "inventory.verification.started", "inventory.verification.verified"],
             await verify.AuditEvents.Where(item => item.Action.StartsWith("inventory.") && !item.Action.EndsWith(".related")).Select(item => item.Action).OrderBy(item => item).ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task Notifications_FollowTheWorkflow_ReachOnlyTheirRecipient_AndDisappearWhenHandled()
+    {
+        var (organizationId, projectId, reviewer) = await SeedAsync();
+        var editor = await AddUserAsync(organizationId, OrganizationRole.Contributor);
+        var owner = await AddUserAsync(organizationId, OrganizationRole.Contributor);
+        var manager = await AddUserAsync(organizationId, OrganizationRole.Owner);
+        var verifier = await AddUserAsync(organizationId, OrganizationRole.Verifier);
+        async Task Run(Func<InventoryWorkflowService, Task<OperationResult>> action)
+        {
+            await using var db = Db(organizationId);
+            Assert.True((await action(Service(db, organizationId, allowed: true, new StubReadiness()))).Succeeded);
+        }
+        async Task<NotificationKind[]> For(Guid user, Guid? scope = null)
+        {
+            await using var db = Db(scope ?? organizationId);
+            return (await NotificationQuery.ListAsync(db, user, default)).Select(item => item.Kind).ToArray();
+        }
+        async Task AssertOnly(Guid recipient, NotificationKind kind)
+        {
+            foreach (var user in new[] { reviewer, editor, owner, manager, verifier })
+                Assert.Equal(user == recipient ? [kind] : [], await For(user));
+        }
+
+        await Run(service => service.SubmitAsync(Context(editor), projectId, Version(organizationId, projectId), [], default));
+        var due = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3);
+        await Run(service => service.AddFindingAsync(Context(reviewer), projectId, Finding() with { OwnerUserId = owner, DueDate = due }, default));
+        await AssertOnly(owner, NotificationKind.FindingAssigned);
+        Assert.Empty(await For(owner, Guid.NewGuid()));
+        await using (var db = Db(organizationId)) Assert.Equal(due, Assert.Single(await NotificationQuery.ListAsync(db, owner, default)).DueDate);
+        await Run(service => service.ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.ChangesRequested, "fix", Version(organizationId, projectId), default));
+        Assert.Equal([NotificationKind.InventoryReturned], await For(editor));
+        var finding = await FindingAsync(organizationId);
+        await Run(service => service.RespondToFindingAsync(Context(owner), finding.Id, "done", finding.RowVersion, default));
+        await AssertOnly(editor, NotificationKind.InventoryReturned);
+
+        await Run(service => service.SubmitAsync(Context(editor), projectId, Version(organizationId, projectId), [], default));
+        Assert.Empty(await For(editor));
+        finding = await FindingAsync(organizationId);
+        await Run(service => service.CloseFindingAsync(Context(reviewer), finding.Id, accept: false, "ok", finding.RowVersion, default));
+        await Run(service => service.ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.Approved, null, Version(organizationId, projectId), default));
+        await Run(service => service.RequestVerificationAsync(Context(manager), projectId,
+            new VerificationRequest("Verifier Ltd", "Lead verifier", "ENG-1", "Cradle-to-gate", verifier), Version(organizationId, projectId), default));
+        await AssertOnly(verifier, NotificationKind.VerificationAssigned);
+        await Run(service => service.StartVerificationAsync(Context(verifier), projectId, Version(organizationId, projectId), default));
+        await Run(service => service.AddSampleAsync(Context(verifier), projectId,
+            new VerificationSampleInput("InventoryProjectVersion", null, "reason", "procedure", "deviation"), default));
+        await Run(service => service.ConcludeVerificationAsync(Context(verifier), projectId,
+            new VerificationConclusion(InventoryWorkflowStatus.Rejected, "plan", "checked", "not verified"), Version(organizationId, projectId), default));
+        await AssertOnly(manager, NotificationKind.VerificationRejected);
+
+        // A newer inventory of the same product answers the rejection.
+        await using (var db = Db(organizationId))
+        {
+            var rejected = await db.InventoryProjectVersions.AsNoTracking().SingleAsync();
+            db.InventoryProjectVersions.Add(new InventoryProjectVersionRecord
+            {
+                Id = Guid.NewGuid(),
+                OrganizationId = organizationId,
+                ProductVersionId = rejected.ProductVersionId,
+                VersionNumber = 2,
+                PeriodStart = rejected.PeriodStart,
+                PeriodEnd = rejected.PeriodEnd,
+                FunctionalUnit = rejected.FunctionalUnit,
+                PcrVersion = "none",
+                WorkflowStatus = "Draft",
+                CreatedAt = rejected.CreatedAt.AddMinutes(1)
+            });
+            await db.SaveChangesAsync();
+        }
+        Assert.Empty(await For(manager));
     }
 
     [Fact]

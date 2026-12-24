@@ -196,6 +196,18 @@ textarea {
   background: var(--carbon-50);
 }
 
+@media (min-width: 1200px) {
+  .site-links .nav-link,
+  .account-nav a,
+  .account-nav button {
+    white-space: nowrap;
+  }
+
+  .site-links {
+    margin-left: 1rem;
+  }
+}
+
 .navbar-toggler {
   border-color: var(--border);
 }
@@ -1240,7 +1252,9 @@ textarea {
 }
 
 .table-responsive {
-  overflow: hidden;
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
   background: white;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);

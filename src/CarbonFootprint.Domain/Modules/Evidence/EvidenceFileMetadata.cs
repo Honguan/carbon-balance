@@ -42,6 +42,10 @@ public static class EvidenceTargetTypes
     public const string Factor = "Factor";
     public const string ReviewFinding = "ReviewFinding";
     public const string Verification = "Verification";
+    public const string VerificationSample = "VerificationSample";
+    public const string PcrVersion = "PcrVersion";
+    public const string AllocationPool = "AllocationPool";
+    public const string CalculationRun = "CalculationRun";
 }
 
 /// <summary>

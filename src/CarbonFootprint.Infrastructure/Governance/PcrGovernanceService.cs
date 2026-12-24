@@ -3,6 +3,7 @@ using CarbonFootprint.Application.Inventories;
 using CarbonFootprint.Application.Exports;
 using CarbonFootprint.Application.Operations;
 using CarbonFootprint.Domain.Modules.Calculations;
+using CarbonFootprint.Domain.Modules.Evidence;
 using CarbonFootprint.Domain.Modules.Inventories;
 using CarbonFootprint.Domain.Modules.Organizations;
 using CarbonFootprint.Domain.Modules.Standards;
@@ -208,6 +209,7 @@ public sealed class PcrGovernanceService(
 
         pcr.PublicationStatus = PcrPublicationStatus.Published.ToString();
         pcr.PublishedAt = DateTimeOffset.UtcNow;
+        await EvidenceDocumentService.LockRetentionAsync(db, EvidenceTargetTypes.PcrVersion, [pcr.Id], cancellationToken);
         var publishedPredecessors = await db.PcrVersions
             .Where(item => item.RuleSetId == pcr.RuleSetId && item.Id != pcr.Id && item.VersionNumber < pcr.VersionNumber
                 && item.PublicationStatus == PcrPublicationStatus.Published.ToString())

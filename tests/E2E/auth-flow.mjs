@@ -705,8 +705,27 @@ try {
         "A current calculation still reported calculation or PCR findings.");
     await expectVisible(readinessReport.locator('li[data-readiness-code="RDY-STAGE-EXCLUDED"]').first(), "Excluded stages were not reported as warnings.");
     assert(await submitButton.isEnabled(), "Submit stayed disabled for a ready inventory.");
+
+    // Supplementary evidence on the calculation run stays editable until submission, then is retention-locked with it.
+    await page.locator('a[href*="targetType=CalculationRun"]').first().click();
+    await expectUrl(page, "/Evidence", "Calculation run did not link to its evidence page");
+    const runEvidenceUrl = page.url();
+    const runEvidencePath = path.join(artifactsDirectory, "e2e-calculation-workings.txt");
+    await fs.writeFile(runEvidencePath, "Controlled E2E calculation workings.", "utf8");
+    await page.locator("#evidenceCategory").selectOption("Other");
+    await page.locator("#evidenceFile").setInputFiles(runEvidencePath);
+    await page.locator('form[action*="handler=Upload"] button[type="submit"]').click();
+    await page.locator("#evidence-links tbody tr", { hasText: "e2e-calculation-workings.txt" }).waitFor({ state: "visible" });
+    await page.goto(calculationUrl, { waitUntil: "networkidle" });
     await submitButton.click();
     await page.getByText("盤查版本已送審。").waitFor({ state: "visible" });
+    await page.goto(runEvidenceUrl, { waitUntil: "networkidle" });
+    assert(await page.locator('form[action*="handler=Upload"]').count() === 0, "Submitted calculation run still offered an evidence upload.");
+    assert(await withDatabase(async (client) => (await client.query(
+        `SELECT count(*)::int AS n FROM app.evidence_document_versions v JOIN app.evidence_links l ON l.document_version_id = v.id
+         WHERE l.target_type = 'CalculationRun' AND v.retention_locked_at IS NOT NULL`)).rows[0].n) === 1, "Calculation run evidence was not retention-locked.");
+    await page.goto(`${baseUrl}/Notifications`, { waitUntil: "networkidle" });
+    await page.getByText("目前沒有待辦事項。").waitFor({ state: "visible" });
 
     const submission = await withDatabase(async (client) => (await client.query(
         `SELECT p.workflow_status, a.metadata_json

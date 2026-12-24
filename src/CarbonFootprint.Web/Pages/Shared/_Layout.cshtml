@@ -59,6 +59,10 @@
                                 <li class="nav-item">
                                     <a class="nav-link" asp-area="" asp-page="/Reports" aria-current="@(currentPage is "/Reports" or "/ArchiveReport" ? "page" : null)">計算與稽核匯出</a>
                                 </li>
+                                <li class="nav-item">
+                                    <a class="nav-link" asp-area="" asp-page="/Notifications" aria-current="@(currentPage == "/Notifications" ? "page" : null)">待辦通知
+                                        @if (currentPage != "/Error") { @await Component.InvokeAsync("NotificationCount") }</a>
+                                </li>
                             }
                             else
                             {
