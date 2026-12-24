@@ -17,13 +17,6 @@
     {
         <p>剩餘復原碼：@Model.RecoveryCodesLeft 組。</p>
     }
-    if (Model.IsMachineRemembered)
-    {
-        <form method="post" class="mb-3">
-            <p>這台裝置已被記住，登入時不會要求驗證碼，因此無法執行計算與送審。</p>
-            <button type="submit" class="btn btn-success">忘記這台裝置</button>
-        </form>
-    }
     <div class="account-actions">
         <a class="btn btn-outline-secondary" href="/Identity/Account/Manage/GenerateRecoveryCodes">產生新的復原碼</a>
         <a class="btn btn-outline-danger" href="/Identity/Account/Manage/Disable2fa">停用兩步驟驗證</a>

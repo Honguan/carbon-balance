@@ -1,10 +1,16 @@
 @page
+@using CarbonFootprint.Web.Security
 @model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Manage.Internal.DeletePersonalDataModel
 @{
     ViewData["Title"] = "刪除帳號";
 }
 
 <h1>@ViewData["Title"]</h1>
+@if (ViewData[AccountDeletionFilter.BlockedKey] is true)
+{
+    <div class="alert alert-warning" role="alert">此帳號有組織成員與稽核紀錄，不能自行刪除。請聯絡組織擁有者或系統管理者。</div>
+    return;
+}
 <div class="alert alert-danger" role="alert">刪除後帳號與個人資料永久移除，無法復原。</div>
 <form method="post" novalidate>
     <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>

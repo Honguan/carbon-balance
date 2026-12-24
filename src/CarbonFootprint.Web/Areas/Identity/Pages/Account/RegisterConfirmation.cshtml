@@ -1,5 +1,4 @@
 @page
-@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Internal.RegisterConfirmationModel
 @{
     ViewData["Title"] = "請確認 Email";
     ViewData["BodyClass"] = "auth-page";
@@ -8,9 +7,5 @@
 <section class="account-card auth-card" aria-labelledby="account-title">
     <h1 id="account-title">請確認 Email</h1>
     <p>請開啟寄到信箱的確認信並點選連結，完成後即可登入。</p>
-    @if (Model.DisplayConfirmAccountLink)
-    {
-        <p><a id="confirm-link" href="@Model.EmailConfirmationUrl">確認帳號</a></p>
-    }
     <a class="auth-back" href="/Identity/Account/Login">← 返回登入</a>
 </section>

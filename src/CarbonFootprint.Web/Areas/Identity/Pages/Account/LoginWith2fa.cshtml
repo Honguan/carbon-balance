@@ -18,11 +18,6 @@
             </div>
             <span asp-validation-for="Input.TwoFactorCode" class="field-error"></span>
         </div>
-        <label class="remember-check">
-            <input asp-for="Input.RememberMachine" />
-            <span>記住這台裝置</span>
-        </label>
-        <p class="field-help">記住後，下次登入不需驗證碼，但該次登入無法執行計算與送審。</p>
         <button type="submit" class="btn-carbon btn-carbon--wide">驗證並登入</button>
     </form>
     <p class="account-card__alt">手機不在身邊？<a asp-page="./LoginWithRecoveryCode" asp-route-returnUrl="@Model.ReturnUrl">改用復原碼登入</a></p>

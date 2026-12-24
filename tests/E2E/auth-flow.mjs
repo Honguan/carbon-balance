@@ -344,6 +344,10 @@ try {
     await expectUrl(page, "/Workspace", "Completed enrollment invalidated the current session");
     assert(await page.locator("#invitationEmail").isDisabled(), "Enrollment refresh incorrectly granted an MFA login claim.");
 
+    await page.goto(`${baseUrl}/Identity/Account/Manage/DeletePersonalData`, { waitUntil: "domcontentloaded" });
+    await page.getByText("不能自行刪除", { exact: false }).waitFor({ state: "visible" });
+    assert(await page.locator('input[name="Input.Password"]').count() === 0, "An organization member was offered account deletion.");
+
     const preRecoveryCodeRotationCookie = (await context.cookies(baseUrl))
         .find((cookie) => cookie.name.includes("Identity.Application"));
     assert(preRecoveryCodeRotationCookie, "Recovery-code rotation setup did not have an application cookie.");
