@@ -77,7 +77,8 @@ public sealed class EvidenceRetentionServiceTests
         var factorEvidence = await AddVersionAsync(fixture, yearsAgo: 9, EvidenceTargetTypes.Factor, fixture.FactorId);
         await using (var db = Db(fixture.OrganizationId))
         {
-            await db.EmissionFactorVersions.ExecuteUpdateAsync(set => set.SetProperty(item => item.PublicationStatus, "Withdrawn"));
+            await db.EmissionFactorVersions.Where(item => item.Id == fixture.FactorId)
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.PublicationStatus, "Withdrawn"));
         }
         Assert.True((await RunAsync(fixture.OrganizationId, service => service.SetPeriodAsync(Context(), 1, default))).Succeeded);
         Assert.Empty(await EligibleAsync(fixture.OrganizationId));
