@@ -57,3 +57,109 @@
     grid-template-columns: 1fr;
   }
 }
+
+.account-card {
+  width: min(100% - 2rem, 28rem);
+  margin: 2rem auto;
+}
+
+.account-card h1 {
+  font-size: 1.6rem;
+}
+
+.account-card .field-help,
+.account-card__alt {
+  margin-top: 0.5rem;
+}
+
+.account-card .remember-check {
+  min-height: 44px;
+}
+
+.account-card .validation-summary-valid {
+  display: none;
+}
+
+.account-manage {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.account-manage__title {
+  margin-bottom: 0.5rem;
+  color: var(--ink-500);
+}
+
+.account-manage__nav,
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.account-manage__nav a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 0.85rem;
+  border: 1px solid #dedfd9;
+  border-radius: 0.4rem;
+  text-decoration: none;
+}
+
+.account-manage__nav a[aria-current="page"] {
+  color: var(--carbon-900);
+  background: var(--carbon-100);
+  font-weight: 700;
+}
+
+.account-manage__body h1 {
+  font-size: 1.6rem;
+}
+
+.account-manage__body h2 {
+  margin-top: 1.5rem;
+  font-size: 1.15rem;
+}
+
+.account-steps li {
+  margin-bottom: 1.25rem;
+}
+
+.account-qr {
+  width: 13rem;
+  max-width: 100%;
+  margin: 0.75rem 0;
+}
+
+.account-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.account-key kbd {
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}
+
+.account-code {
+  max-width: 14rem;
+}
+
+.account-recovery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+  font-size: 1.1rem;
+}
+
+.account-manage__body .btn,
+.account-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

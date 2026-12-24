@@ -1,0 +1,18 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Manage.Internal.ShowRecoveryCodesModel
+@{
+    ViewData["Title"] = "保存復原碼";
+}
+
+<h1>@ViewData["Title"]</h1>
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+<div class="alert alert-warning" role="alert">
+    手機遺失或無法使用驗證器時，用復原碼登入；每組只能使用一次。這些代碼<strong>只顯示這一次</strong>，請現在抄寫或列印，收在安全的地方。
+</div>
+<ul class="account-recovery">
+    @foreach (var recoveryCode in Model.RecoveryCodes!)
+    {
+        <li><code>@recoveryCode</code></li>
+    }
+</ul>
+<a class="btn btn-success" href="/Overview">我已保存，下一步</a>

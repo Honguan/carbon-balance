@@ -1,0 +1,12 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Manage.Internal.ResetAuthenticatorModel
+@{
+    ViewData["Title"] = "重設驗證器金鑰";
+}
+
+<h1>@ViewData["Title"]</h1>
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+<div class="alert alert-warning" role="alert">重設後兩步驟驗證會停用，驗證器中的舊金鑰失效。必須重新掃描並驗證，才能再執行計算與送審。</div>
+<form method="post">
+    <button type="submit" class="btn btn-danger">重設驗證器金鑰</button>
+</form>
