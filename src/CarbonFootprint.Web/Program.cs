@@ -206,7 +206,44 @@ builder.Services.AddOpenTelemetry()
         }
     });
 
+var cleanOrphanEvidence = args.Contains(OrphanEvidenceCleanup.Command, StringComparer.Ordinal);
+if (cleanOrphanEvidence)
+{
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+}
+
 var app = builder.Build();
+
+if (cleanOrphanEvidence)
+{
+    if (!OrphanEvidenceCleanup.TryParse(args, out var delete, out var minimumAge))
+    {
+        Console.Error.WriteLine(OrphanEvidenceCleanup.Usage);
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    await using var scope = app.Services.CreateAsyncScope();
+    try
+    {
+        using var catalogue = new S3EvidenceObjectCatalogue(builder.Configuration);
+        await new OrphanEvidenceCleanup(
+            scope.ServiceProvider.GetRequiredService<CarbonFootprintDbContext>(), catalogue, TimeProvider.System, Console.Out)
+            .RunAsync(delete, minimumAge, CancellationToken.None);
+    }
+    catch (Exception exception)
+    {
+        var reason = exception switch
+        {
+            OrphanEvidenceCleanupException => exception.Message,
+            HttpRequestException { StatusCode: { } status } => $"物件儲存回應 HTTP {(int)status}",
+            _ => exception.GetType().Name
+        };
+        Console.Error.WriteLine($"孤立物件清理中止，未繼續刪除：{reason}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
 
 if (args.Contains("--repair-canonical-manifests", StringComparer.Ordinal))
 {
