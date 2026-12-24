@@ -40,7 +40,7 @@ public sealed partial class InventoryWorkflowService
         db.InventoryVerificationSamples.Add(sample);
         OperationAudit.AppendTracked(db, context, OrganizationId, "verification.sample.recorded", SampleResource, sample.Id);
         await db.SaveChangesAsync(cancellationToken);
-        return OperationResult.Success("已記錄抽樣項目。", projectVersionId);
+        return OperationResult.Success("已記錄抽樣項目。", projectVersionId, sample.Id);
     }
 
     public async Task<OperationResult> RemoveSampleAsync(

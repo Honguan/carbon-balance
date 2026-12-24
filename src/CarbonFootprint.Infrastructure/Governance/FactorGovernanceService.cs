@@ -126,7 +126,7 @@ public sealed class FactorGovernanceService(
         });
         Audit(context, "factor.version.created", factorVersionId);
         await db.SaveChangesAsync(cancellationToken);
-        return OperationResult.Success("係數草稿已建立；發布後才可用於新計算。");
+        return OperationResult.Success("係數草稿已建立；發布後才可用於新計算。", resourceId: factorVersionId);
     }
 
     public async Task<OperationResult> SupersedeAsync(
@@ -173,7 +173,7 @@ public sealed class FactorGovernanceService(
         });
         Audit(context, "factor.version.superseded", newVersionId);
         return await SaveAsync(context, "SupersedeFactor", current.Id,
-            OperationResult.Success("更新草稿已建立；現行係數會保留至新版本審查發布，歷史計算不受影響。"), cancellationToken);
+            OperationResult.Success("更新草稿已建立；現行係數會保留至新版本審查發布，歷史計算不受影響。", resourceId: newVersionId), cancellationToken);
     }
 
     private static bool TryResolveControlledValue(string? selected, string? other, out string value)

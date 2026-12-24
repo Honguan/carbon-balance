@@ -9,6 +9,7 @@
 專題文件：
 
 - [活動量公式目錄](activity-formulas.md)
+- [治理功能 JSON API](governance-api.md)
 - [資料品質與不確定度](data-quality.md)
 - [查驗封存包、版本比較與變更影響](verification-archive.md)
 

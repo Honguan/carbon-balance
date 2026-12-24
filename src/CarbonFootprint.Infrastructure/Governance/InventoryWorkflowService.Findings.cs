@@ -53,7 +53,7 @@ public sealed partial class InventoryWorkflowService
         db.InventoryReviewFindings.Add(finding);
         OperationAudit.AppendTracked(db, context, OrganizationId, "finding.created", FindingResource, finding.Id);
         await db.SaveChangesAsync(cancellationToken);
-        return OperationResult.Success("已記錄發現。", project.Id);
+        return OperationResult.Success("已記錄發現。", project.Id, finding.Id);
     }
 
     public async Task<OperationResult> RespondToFindingAsync(
