@@ -581,6 +581,7 @@ try {
     const canonicalUnitSelect = page.locator('select[name="canonicalUnitCode"]').first();
     const publishedFactorSelect = page.locator('select[name="factorVersionId"]').first();
     await expectSelectOptions(rawUnitSelect, 4, "Raw-unit select is unusable");
+    await unfold('details:has(select[name="canonicalUnitCode"])');
     await expectSelectOptions(canonicalUnitSelect, 4, "Canonical-unit select is unusable");
     await expectSelectOptions(publishedFactorSelect, 2, "Published factor select is unusable");
     const publishedFactorValue = await publishedFactorSelect.locator("option").filter({ hasText: factorName }).getAttribute("value");

@@ -24,7 +24,11 @@
             <label class="form-label" for="import-file">CSV（UTF-8）或 XLSX，最多 @ActivityImportTemplate.MaxRows.ToString("N0") 列、10 MB</label>
             <input class="form-control" id="import-file" name="file" type="file" accept=".csv,.xlsx" required />
             <button class="btn btn-outline-primary mt-2" name="commit" value="false" type="submit">預檢（不寫入）</button>
-            <button class="btn btn-primary mt-2" name="commit" value="true" type="submit">匯入</button>
+            <button class="btn btn-primary mt-2" name="commit" value="true" type="submit" disabled="@(!Model.CanCommit)" aria-describedby="@(Model.CanCommit ? null : "commit-blocker")">匯入</button>
+            @if (!Model.CanCommit)
+            {
+                <p class="workspace-help mt-2" id="commit-blocker">匯入須以兩步驟驗證登入；預檢不受限制。<a href="/Identity/Account/Manage/TwoFactorAuthentication">設定兩步驟驗證</a></p>
+            }
         </form>
     </div>
 </section>
