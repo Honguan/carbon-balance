@@ -24,6 +24,46 @@ Compose 以一次性 `object-storage-provision` 服務執行，Web 必須等它�
 - 只有掃描回覆為完整 frame 且為 `OK`、上傳成功並提交資料庫後，才建立可用的證據關聯。
 - 使用者只會看到 `EvidenceUploadException` 的安全訊息；基礎設施例外不再回顯到畫面。
 
+## 孤立物件清理（操作人員命令）
+
+上傳成功但資料庫提交失敗時，物件會留在儲存中而沒有任何紀錄引用。`--clean-orphan-evidence` 比對 bucket 與資料庫：
+
+- 只處理 `organizations/<組織>/evidence/<編號>` 形式的鍵；其他鍵一律忽略。
+- 引用檢查涵蓋所有組織的 `app.evidence_document_versions.object_key`（含保存鎖定與已移除連結的版本）與
+  `app.pcr_versions.original_document_object_key`。被引用的物件一律保留。
+- 預設只報告。刪除須另加 `--delete`，且物件必須超過最短保留時間：預設 24 小時，可用 `--minimum-age-hours` 調整，最低 1 小時。
+- 清單與資料庫比對全部完成後才開始刪除，每次刪除前再查一次引用。清單不完整、資料庫查詢失敗或 migration
+  與程式版本不一致時，不刪除任何物件並回傳非零。刪除階段中途失敗會立即停止並回傳非零，先前已刪除的鍵已逐筆列出。
+- 組織不存在於資料庫的物件只列出、不刪除（可能連到錯誤的資料庫）。單次最多刪除 10,000 個，其餘再次執行即可。
+
+### 操作人員身分
+
+清理使用獨立憑證，不使用也不擴充 Web 的 `carbon_app` 身分；憑證未提供或 access key 與應用程式相同時命令拒絕執行。
+只報告時需要 `List`；刪除時再加 `Write`。SeaweedFS 於儲存管理界線內建立，憑證由祕密管理系統提供，用畢移除：
+
+```sh
+# weed shell -master=<master> -filer=<filer>
+s3.configure -user=carbon_evidence_cleanup -access_key=<KEY> -secret_key=<SECRET> -actions=List:<bucket>/organizations/*,Write:<bucket>/organizations/* -apply
+s3.configure -user=carbon_evidence_cleanup -delete -apply
+```
+
+### 執行
+
+使用與線上 Web 相同版本的映像。先在目前的 shell 設定 `OBJECTSTORAGEOPERATOR__ACCESSKEY` 與
+`OBJECTSTORAGEOPERATOR__SECRETKEY`（不要寫入 `.env`、compose 或命令列），endpoint、bucket 與資料庫沿用 Web 設定：
+
+```sh
+docker compose -f docker-compose.production.yml run --rm --no-deps \
+  --env OBJECTSTORAGEOPERATOR__ACCESSKEY --env OBJECTSTORAGEOPERATOR__SECRETKEY \
+  web --clean-orphan-evidence
+```
+
+1. 執行報告並保存輸出，確認「孤立」清單合理。數量異常時先查明原因，不要刪除。
+2. 確認資料庫是線上主要資料庫，不是唯讀複本或較舊的還原。**資料庫還原後、確認還原點以後的證據去向之前，不可使用
+   `--delete`**：還原點之後上傳的有效證據此時會顯示為孤立。
+3. 確認物件儲存已有可還原的備份；刪除無法由應用程式復原。
+4. 以同一命令加上 `--delete` 執行，保存輸出作為刪除紀錄；命令不寫入稽核事件表。
+
 ## 已驗證的權限矩陣（SeaweedFS `dev` 快照 digest，應用程式身分）
 
 | 操作 | 結果 |
@@ -37,6 +77,6 @@ Compose 以一次性 `object-storage-provision` 服務執行，Web 必須等它�
 - SeaweedFS 的 `Write` 動作同時涵蓋刪除，無法只授與 put 而排除 delete；應用程式身分可刪除 `organizations/` 下的物件。
 - 身分可列出 bucket 名稱（`ListBuckets`），但無法讀取其他 bucket 內容。
 - Minio SDK 的 stat／get 會先送 bucket 層級 HEAD，故 readiness 改用預簽名 GET。
-- 資料庫提交失敗後已上傳的物件視為孤立物件（不可由應用程式下載）；清理需由離線程序比對資料庫，尚未實作。
+- 資料庫提交失敗後已上傳的物件視為孤立物件（不可由應用程式下載），由上述操作人員命令清理，沒有自動排程。
   #55（掃描與儲存期間的專案狀態競爭）未解決。
 - 擴充性壓測僅涵蓋單元層級（記憶體配置、逾時）；多個並行最大檔案的 HTTP 負載測試尚未執行。
