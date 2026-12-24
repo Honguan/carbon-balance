@@ -48,6 +48,7 @@
 - 修改輸入後建立新的 `CalculationRun`，舊 run 保持不變。
 - supersedes lineage 與 run diff 可追溯。
 - 畫面、CSV、manifest 與可歸檔 HTML 報告總額一致。
+- [`golden-suite-v1`](../../tests/GoldenCases/README.md) 全部案例通過，並由獨立領域審查者逐案核對 `derivation`，接受的案例 ID 記錄於 [UAT 簽核](P0_UAT_SIGNOFF.md)。
 
 ## 缺陷分級
 

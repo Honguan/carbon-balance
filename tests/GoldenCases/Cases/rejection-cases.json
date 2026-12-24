@@ -177,6 +177,72 @@
       "factors": [{ "key": "f", "version": 1, "value": 1, "denominator": "kg", "datasetVersion": "ds-2026" }],
       "activities": [{ "key": "a", "stage": "RawMaterial", "kind": "Material", "factor": "f", "rawValue": 1, "rawUnit": "kg", "canonicalUnit": "kg", "isEstimated": true }],
       "expected": { "error": "估算活動數據必須提供估算或替代資料理由" }
+    },
+    {
+      "id": "GC-013-E1",
+      "title": "分配池基準總和為 0",
+      "covers": ["allocation-pool"],
+      "applicableStages": ["RawMaterial"],
+      "factors": [{ "key": "f", "version": 1, "value": 1, "denominator": "kg", "datasetVersion": "ds-2026" }],
+      "allocationPools": [{ "key": "p", "method": "Mass", "basisUnit": "kg", "bases": { "this": 0, "other": 0 } }],
+      "activities": [{ "key": "a", "stage": "RawMaterial", "kind": "Material", "factor": "f", "rawValue": 1, "rawUnit": "kg", "canonicalUnit": "kg", "pool": "p" }],
+      "expected": { "error": "分配基準總和必須大於零" }
+    },
+    {
+      "id": "GC-013-E2",
+      "title": "分配池基準值為負",
+      "covers": ["allocation-pool"],
+      "applicableStages": ["RawMaterial"],
+      "factors": [{ "key": "f", "version": 1, "value": 1, "denominator": "kg", "datasetVersion": "ds-2026" }],
+      "allocationPools": [{ "key": "p", "method": "Mass", "basisUnit": "kg", "bases": { "this": 2, "other": -1 } }],
+      "activities": [{ "key": "a", "stage": "RawMaterial", "kind": "Material", "factor": "f", "rawValue": 1, "rawUnit": "kg", "canonicalUnit": "kg", "pool": "p" }],
+      "expected": { "error": "分配基準值不得為負" }
+    },
+    {
+      "id": "GC-014-E1",
+      "title": "經濟分配未記錄幣別、價格期間與佐證",
+      "covers": ["allocation-pool"],
+      "applicableStages": ["RawMaterial"],
+      "factors": [{ "key": "f", "version": 1, "value": 1, "denominator": "kg", "datasetVersion": "ds-2026" }],
+      "allocationPools": [{ "key": "p", "method": "Economic", "basisUnit": "TWD", "bases": { "this": 1, "other": 1 } }],
+      "activities": [{ "key": "a", "stage": "RawMaterial", "kind": "Material", "factor": "f", "rawValue": 1, "rawUnit": "kg", "canonicalUnit": "kg", "pool": "p" }],
+      "expected": { "error": "經濟分配必須記錄幣別、價格期間與來源佐證" }
+    },
+    {
+      "id": "GC-015-E1",
+      "title": "公路路段未填車輛等級",
+      "covers": ["transport-chain"],
+      "applicableStages": ["Distribution"],
+      "factors": [{ "key": "f", "version": 1, "value": 1, "denominator": "tonne-km", "datasetVersion": "ds-2026" }],
+      "activities": [{ "key": "a", "stage": "Distribution", "kind": "DistributionTransport", "factor": "f", "distanceKm": 1, "weightKg": 1000, "canonicalUnit": "tonne-km", "transportLeg": { "chainName": "c", "sequence": 1, "origin": "o", "destination": "d", "mode": "Road", "distanceSource": "map" } }],
+      "expected": { "error": "必須填寫車輛／船舶／機型等級" }
+    },
+    {
+      "id": "GC-015-E2",
+      "title": "路段裝載率超過 1",
+      "covers": ["transport-chain"],
+      "applicableStages": ["Distribution"],
+      "factors": [{ "key": "f", "version": 1, "value": 1, "denominator": "tonne-km", "datasetVersion": "ds-2026" }],
+      "activities": [{ "key": "a", "stage": "Distribution", "kind": "DistributionTransport", "factor": "f", "distanceKm": 1, "weightKg": 1000, "canonicalUnit": "tonne-km", "transportLeg": { "chainName": "c", "sequence": 1, "origin": "o", "destination": "d", "mode": "Road", "distanceSource": "map", "vehicleClass": "truck", "loadFactor": 1.2 } }],
+      "expected": { "error": "裝載率必須大於 0 且不超過 1" }
+    },
+    {
+      "id": "GC-016-E1",
+      "title": "資料品質分數超出 1～5",
+      "covers": ["uncertainty"],
+      "applicableStages": ["RawMaterial"],
+      "factors": [{ "key": "f", "version": 1, "value": 1, "denominator": "kg", "datasetVersion": "ds-2026" }],
+      "activities": [{ "key": "a", "stage": "RawMaterial", "kind": "Material", "factor": "f", "rawValue": 1, "rawUnit": "kg", "canonicalUnit": "kg", "quality": { "reliability": 6, "completeness": 1, "temporal": 1, "geographical": 1, "technological": 1, "category": "Measured", "activityUncertainty": 0.1 } }],
+      "expected": { "error": "都必須評分 1（最佳）至 5（最差）" }
+    },
+    {
+      "id": "GC-016-E2",
+      "title": "相對不確定度超過 1",
+      "covers": ["uncertainty"],
+      "applicableStages": ["RawMaterial"],
+      "factors": [{ "key": "f", "version": 1, "value": 1, "denominator": "kg", "datasetVersion": "ds-2026" }],
+      "activities": [{ "key": "a", "stage": "RawMaterial", "kind": "Material", "factor": "f", "rawValue": 1, "rawUnit": "kg", "canonicalUnit": "kg", "quality": { "reliability": 1, "completeness": 1, "temporal": 1, "geographical": 1, "technological": 1, "category": "Measured", "activityUncertainty": 1.5 } }],
+      "expected": { "error": "相對不確定度必須介於 0 與 1" }
     }
   ]
 }
