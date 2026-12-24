@@ -27,6 +27,9 @@ public sealed class ImportModel(
     public ActivityImportOutcome? Outcome { get; private set; }
     public IReadOnlyList<ActivityImportBatchRecord> Batches { get; private set; } = [];
 
+    /// <summary>Whether this sign-in may write the import; a dry run only needs edit permission.</summary>
+    public bool CanCommit { get; private set; }
+
     /// <summary>Recent inventory versions that already have activities to reuse.</summary>
     public IReadOnlyList<(Guid Id, string Label)> Sources { get; private set; } = [];
 
@@ -90,6 +93,7 @@ public sealed class ImportModel(
     private async Task<bool> LoadAsync(CancellationToken cancellationToken)
     {
         if (!await CanEditAsync()) return false;
+        CanCommit = (await authorization.AuthorizeAsync(User, null, new MfaEnabledRequirement())).Succeeded;
         var project = await (from item in db.InventoryProjectVersions.AsNoTracking()
                              join product in db.ProductVersions.AsNoTracking() on item.ProductVersionId equals product.Id
                              where item.Id == ProjectVersionId
