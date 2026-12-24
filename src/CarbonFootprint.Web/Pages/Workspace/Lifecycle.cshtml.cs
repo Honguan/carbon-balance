@@ -6,7 +6,6 @@ using CarbonFootprint.Infrastructure.Persistence;
 using CarbonFootprint.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using System.Text.Json;
 
 namespace CarbonFootprint.Web.Pages;
 
@@ -22,7 +21,18 @@ public sealed class WorkspaceLifecycleModel(WorkspaceShell shell, IActivityData 
 
     public PcrVersionRecord? SelectedPcr { get; private set; }
 
-    /// <summary>Active activities of the selected stage.</summary>
+    [BindProperty(SupportsGet = true)]
+    public int ActivityPage { get; set; } = 1;
+
+    public int ActivityPages => Math.Max(1, (ActivityTotal + WorkspaceQueries.ActivityPageSize - 1) / WorkspaceQueries.ActivityPageSize);
+
+    /// <summary>Number of active activities of the selected stage, on all pages.</summary>
+    public int ActivityTotal { get; private set; }
+
+    /// <summary>Emissions of the whole stage; null when an activity's factor version is missing.</summary>
+    public decimal? StageEmissions { get; private set; }
+
+    /// <summary>One page of the selected stage's active activities.</summary>
     public IReadOnlyList<ActivityDataRecord> Activities { get; private set; } = [];
 
     public ActivityDataRecord? EditingActivity { get; private set; }
@@ -129,8 +139,11 @@ public sealed class WorkspaceLifecycleModel(WorkspaceShell shell, IActivityData 
         }
         SelectedPcr = await queries.FindPcrAsync(SelectedProject?.PcrVersionId, cancellationToken);
         var data = await queries.LoadStageAsync(
-            projectId, Stage is null ? null : StageFromSlug(Stage), CanEditInventory ? ActivityId : null, FactorQuery, cancellationToken);
+            projectId, Stage is null ? null : StageFromSlug(Stage), CanEditInventory ? ActivityId : null, FactorQuery, ActivityPage, cancellationToken);
         Activities = data.Activities;
+        ActivityTotal = data.ActivityTotal;
+        ActivityPage = data.ActivityPage;
+        StageEmissions = data.StageEmissions;
         EditingActivity = data.EditingActivity;
         EvidenceFiles = data.Evidence;
         ReferencedFactors = data.ReferencedFactors;
@@ -141,41 +154,39 @@ public sealed class WorkspaceLifecycleModel(WorkspaceShell shell, IActivityData 
 
     private void FillEditor(ActivityDataRecord activity)
     {
+        var input = ActivityInputs.From(activity);
+        static string? Text(decimal? value) => value?.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture);
         var values = new Dictionary<string, string?>
         {
             ["activityId"] = activity.Id.ToString(),
             ["activityKind"] = activity.ActivityKind,
             ["activityName"] = "__other__",
-            ["activityNameOther"] = activity.Name,
+            ["activityNameOther"] = input.ActivityName,
             ["equipmentCategory"] = "__other__",
-            ["equipmentCategoryOther"] = activity.EquipmentCategory,
+            ["equipmentCategoryOther"] = input.EquipmentCategory,
             ["dataSourceType"] = "__other__",
-            ["dataSourceTypeOther"] = activity.DataSourceType,
+            ["dataSourceTypeOther"] = input.DataSourceType,
             ["dataProviderType"] = "__other__",
-            ["dataProviderOther"] = activity.DataProvider,
+            ["dataProviderOther"] = input.DataProviderType,
             ["collectionMethod"] = "__other__",
-            ["collectionMethodOther"] = activity.CollectionMethod,
-            ["supplierOrScenario"] = activity.SupplierOrScenario.Split("計算基礎：", 2, StringSplitOptions.None)[0].TrimEnd('｜'),
-            ["sourceReference"] = activity.SourceReference,
-            ["rawValue"] = activity.RawValue.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["rawUnitCode"] = activity.RawUnitCode,
-            ["canonicalUnitCode"] = activity.CanonicalUnitCode,
-            ["factorVersionId"] = activity.FactorVersionId.ToString(),
-            ["allocationFactor"] = activity.AllocationFactor.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["isEstimated"] = activity.IsEstimated ? "true" : "false",
-            ["activityEstimationReason"] = activity.EstimationReason,
-            ["dataQuality"] = activity.DataQuality
+            ["collectionMethodOther"] = input.CollectionMethod,
+            ["supplierOrScenario"] = input.SupplierOrScenario,
+            ["sourceReference"] = input.SourceReference,
+            ["rawValue"] = Text(activity.RawValue),
+            ["transportDistanceKm"] = Text(input.TransportDistanceKm),
+            ["transportWeightKg"] = Text(input.TransportWeightKg),
+            ["useLifetime"] = Text(input.UseLifetime),
+            ["useFrequency"] = Text(input.UseFrequency),
+            ["useConsumptionPerUse"] = Text(input.UseConsumptionPerUse),
+            ["rawUnitCode"] = input.RawUnitCode,
+            ["canonicalUnitCode"] = input.CanonicalUnitCode,
+            ["factorVersionId"] = input.FactorVersionId.ToString(),
+            ["allocationFactor"] = Text(input.AllocationFactor),
+            ["isEstimated"] = input.IsEstimated ? "true" : "false",
+            ["activityEstimationReason"] = input.EstimationReason,
+            ["dataQuality"] = input.DataQuality
         };
-        using var inputs = JsonDocument.Parse(activity.FormulaInputsJson);
-        foreach (var (input, field) in new[] { ("distanceKm", "transportDistanceKm"), ("weightKg", "transportWeightKg"),
-            ("lifetime", "useLifetime"), ("frequency", "useFrequency"), ("consumptionPerUse", "useConsumptionPerUse") })
-        {
-            if (inputs.RootElement.TryGetProperty(input, out var value))
-            {
-                values[field] = value.GetRawText();
-            }
-        }
-        foreach (var (key, value) in values)
+        foreach (var (key, value) in values.Where(item => item.Value is not null))
         {
             ModelState.SetModelValue(key, value, value);
         }

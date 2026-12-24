@@ -162,13 +162,14 @@ public static class PcrRuleEngine
         {
             var isApplicable = project.StageApplicability.GetValueOrDefault(stageRule.Stage);
             var stageKey = stageRule.Stage.ToString();
+            var stageName = InventoryLabels.Stage(stageRule.Stage);
             if (stageRule.Requirement == PcrStageRequirement.Mandatory && !isApplicable)
             {
                 violations.Add(new(
                     "PCR-STAGE-REQUIRED",
                     "LifecycleStage",
                     stageKey,
-                    $"PCR 要求「{stageKey}」必須納入盤查。"));
+                    $"PCR 要求「{stageName}」必須納入盤查。"));
                 continue;
             }
 
@@ -178,7 +179,7 @@ public static class PcrRuleEngine
                     "PCR-STAGE-PROHIBITED",
                     "LifecycleStage",
                     stageKey,
-                    $"PCR 不允許「{stageKey}」納入此盤查。"));
+                    $"PCR 不允許「{stageName}」納入此盤查。"));
             }
 
             var stageActivities = project.Activities
@@ -193,7 +194,7 @@ public static class PcrRuleEngine
                     "PCR-STAGE-ACTIVITY-REQUIRED",
                     "LifecycleStage",
                     stageKey,
-                    $"PCR 要求「{stageKey}」至少有一筆活動數據。"));
+                    $"PCR 要求「{stageName}」至少有一筆活動數據。"));
             }
 
             foreach (var activity in stageActivities)
@@ -205,7 +206,7 @@ public static class PcrRuleEngine
                         "PCR-ACTIVITY-TYPE",
                         "ActivityData",
                         activity.ActivityId.ToString(),
-                        $"活動類型 {activity.ActivityKind} 不符合此階段的 PCR 規則。"));
+                        $"活動類型「{InventoryLabels.ActivityKind(activity.ActivityKind)}」不符合此階段的 PCR 規則。"));
                 }
 
                 foreach (var requiredField in stageRule.RequiredFields.Order(StringComparer.Ordinal))
@@ -216,7 +217,7 @@ public static class PcrRuleEngine
                             "PCR-ACTIVITY-FIELD",
                             "ActivityData",
                             activity.ActivityId.ToString(),
-                            $"PCR 要求活動數據填寫欄位「{requiredField}」。"));
+                            $"PCR 要求活動數據填寫欄位「{InventoryLabels.ActivityField(requiredField)}」。"));
                     }
                 }
             }

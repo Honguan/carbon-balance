@@ -154,7 +154,7 @@
                     };
                     <li data-factor-list-item>
                         <strong>@factor.Name</strong>
-                        <span>@factor.Value kgCO2e／@factor.DenominatorUnitCode／@publicationStatus</span>
+                        <span>@CarbonFootprint.Application.Exports.InventoryDisplayNames.Amount(factor.Value) kgCO2e／@factor.DenominatorUnitCode／@publicationStatus</span>
                         <details class="mt-1">
                             <summary>來源與適用範圍</summary>
                             <span>資料集版本：@factor.SourceDatasetVersion・來源：@factor.SourceName・地理範圍：@geography・來源參照：@factor.SourceReference</span>
@@ -188,20 +188,34 @@
                         }
                         else if (factor.PublicationStatus == FactorPublicationStatus.Published.ToString())
                         {
+                            <details class="mt-1">
+                                <summary>建立新版本</summary>
                             <form class="factor-update-form mt-2" method="post" asp-page="/Workspace" asp-page-handler="SupersedeFactor" preserve-input-for="SupersedeFactor-@factor.Id" asp-route-section="factors" asp-route-projectVersionId="@Model.ProjectVersionId">
                                 <fieldset disabled="@(!Model.CanManageFactors || !Model.HasVerifiedMfa)">
                                     <input type="hidden" name="factorVersionId" value="@factor.Id" />
                                     <input type="hidden" name="rowVersion" value="@factor.RowVersion" />
+                                    <div class="lifecycle-form-grid">
+                                    <div class="lifecycle-field">
                                     <label class="form-label" for="new-value-@factor.Id">更新係數值</label>
-                                    <input class="form-control" id="new-value-@factor.Id" name="newFactorValue" type="number" min="0" step="any" value="@factor.Value" required />
-                                    <label class="form-label mt-2" for="new-version-@factor.Id">新來源版本</label>
+                                    <input class="form-control" id="new-value-@factor.Id" name="newFactorValue" type="number" min="0" step="any" value="@CarbonFootprint.Application.Exports.InventoryDisplayNames.Amount(factor.Value)" required />
+                                    </div>
+                                    <div class="lifecycle-field">
+                                    <label class="form-label" for="new-version-@factor.Id">新來源版本</label>
                                     <input class="form-control" id="new-version-@factor.Id" name="newSourceDatasetVersion" required />
-                                    <label class="form-label mt-2" for="new-source-reference-@factor.Id">新來源網址／文件編號</label>
+                                    </div>
+                                    <div class="lifecycle-field">
+                                    <label class="form-label" for="new-source-reference-@factor.Id">新來源網址／文件編號</label>
                                     <input class="form-control" id="new-source-reference-@factor.Id" name="newFactorSourceReference" value="@factor.SourceReference" required />
-                                    <label class="form-label mt-2" for="new-document-name-@factor.Id">新原始文件名稱</label>
+                                    </div>
+                                    <div class="lifecycle-field">
+                                    <label class="form-label" for="new-document-name-@factor.Id">新原始文件名稱</label>
                                     <input class="form-control" id="new-document-name-@factor.Id" name="newOriginalDocumentName" required />
-                                    <label class="form-label mt-2" for="new-applicability-@factor.Id">新版本適用性</label>
+                                    </div>
+                                    <div class="lifecycle-field lifecycle-field--wide">
+                                    <label class="form-label" for="new-applicability-@factor.Id">新版本適用性</label>
                                     <textarea class="form-control" id="new-applicability-@factor.Id" name="newApplicability" required>@factor.Applicability</textarea>
+                                    </div>
+                                    </div>
                                     <button class="btn btn-sm btn-outline-primary mt-2" type="submit">建立更新草稿</button>
                                 </fieldset>
                                 @if (!Model.CanManageFactors || !Model.HasVerifiedMfa)
@@ -209,6 +223,7 @@
                                     <p class="workspace-select-help mt-2">此操作需要係數管理權限，且須完成多因素驗證。</p>
                                 }
                             </form>
+                            </details>
                         }
                     </li>
                 }

@@ -52,6 +52,30 @@
     </section>
 }
 
+@if (Model.Sources.Count > 0)
+{
+    <section class="card mb-3" aria-labelledby="reuse-heading">
+        <div class="card-body">
+            <h2 class="h5" id="reuse-heading">沿用既有盤查的活動</h2>
+            <p class="workspace-help">下載既有活動，在試算表更新本期的活動量與來源後，從上方匯入到目前的盤查。佐證、分配池、運輸路段與品質評分不會帶出，須在匯入後補上。</p>
+            <form method="get" class="lifecycle-form-grid" id="reuse-form" data-download>
+                <input type="hidden" name="handler" value="Activities" />
+                <input type="hidden" name="projectVersionId" value="@Model.ProjectVersionId" />
+                <div class="lifecycle-field">
+                    <label class="form-label" for="source-project">來源盤查版本</label>
+                    <select class="form-select" id="source-project" name="sourceProjectVersionId">
+                        @foreach (var source in Model.Sources)
+                        {
+                            <option value="@source.Id">@source.Label</option>
+                        }
+                    </select>
+                </div>
+                <div class="lifecycle-field align-self-end"><button class="btn btn-outline-primary" type="submit">下載活動 CSV</button></div>
+            </form>
+        </div>
+    </section>
+}
+
 <section class="card mb-3" aria-labelledby="history-heading">
     <div class="card-body">
         <h2 class="h5" id="history-heading">匯入紀錄</h2>

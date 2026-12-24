@@ -18,12 +18,17 @@
                     <form method="post" asp-page-handler="CreateProduct" preserve-input-for="CreateProduct" asp-route-projectVersionId="@Model.ProjectVersionId">
 <fieldset disabled="@(!(Model.CanEditData))">
                         <h3 class="workspace-subheading">產品識別</h3>
+                        <div class="lifecycle-form-grid">
+                        <div class="lifecycle-field">
                         <label class="form-label" for="productName">產品名稱</label>
                         <input class="form-control" id="productName" name="productName" required maxlength="300" />
-                        <label class="form-label mt-2" for="categoryCode">產品分類代碼</label>
+                        </div>
+                        <div class="lifecycle-field">
+                        <label class="form-label" for="categoryCode">產品分類代碼</label>
                         <input class="form-control" id="categoryCode" name="categoryCode" required maxlength="100" />
+                        </div>
                         <div class="workspace-select-field">
-                            <label class="form-label mt-2" for="facilityId">所屬廠場</label>
+                            <label class="form-label" for="facilityId">所屬廠場</label>
                             <select class="form-select" id="facilityId" name="facilityId" required disabled="@(!hasFacilities)" aria-describedby="facilityId-help">
                                 <option value="">@(hasFacilities ? "請選擇所屬廠場" : "尚無可選廠場")</option>
                                 @foreach (var facility in Model.Facilities)
@@ -41,6 +46,7 @@
                                     <span>目前沒有廠場。請先到 <a asp-page="/Workspace" asp-route-section="governance" asp-route-projectVersionId="@Model.ProjectVersionId">組織與廠場</a> 建立廠場。</span>
                                 }
                             </p>
+                        </div>
                         </div>
                         <button class="btn btn-primary mt-3" type="submit" disabled="@(!hasFacilities)">儲存產品第 1 版</button>
 

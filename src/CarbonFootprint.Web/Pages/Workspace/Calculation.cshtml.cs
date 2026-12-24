@@ -21,7 +21,8 @@ public sealed class WorkspaceCalculationModel(
     IInventoryReadiness readiness,
     IInventoryExport export) : WorkspacePageModel(shell, "calculation")
 {
-    public bool CanCalculate { get; private set; }
+    /// <summary>Why the selected inventory cannot be calculated now; null when it can.</summary>
+    public string? CalculateBlocker { get; private set; }
 
     public PcrVersionRecord? SelectedPcr { get; private set; }
 
@@ -99,7 +100,10 @@ public sealed class WorkspaceCalculationModel(
 
     protected override async Task LoadSectionAsync(CancellationToken cancellationToken)
     {
-        CanCalculate = HasVerifiedMfa && IsSelectedProjectEditable && await IsAllowedAsync(OrganizationPermission.CreateCalculationRun);
+        CalculateBlocker = !IsSelectedProjectEditable ? "盤查已送審或鎖定，只有草稿與退回補正狀態可以計算。"
+            : !HasVerifiedMfa ? "須以雙因素驗證登入。"
+            : !await IsAllowedAsync(OrganizationPermission.CreateCalculationRun) ? "您的角色沒有計算權限。"
+            : null;
         if (ProjectVersionId is not { } projectId)
         {
             return;

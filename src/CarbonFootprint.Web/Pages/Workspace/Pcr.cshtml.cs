@@ -18,6 +18,9 @@ public sealed class WorkspacePcrModel(WorkspaceShell shell, IPcrGovernance gover
 
     public bool CanManageFactors { get; private set; }
 
+    /// <summary>True when the creation form was just submitted and is shown again with its errors.</summary>
+    public bool IsCreateFormOpen => HttpMethods.IsPost(Request.Method) && string.Equals(Request.Query["handler"], "CreatePcr", StringComparison.OrdinalIgnoreCase);
+
     public IReadOnlyList<PcrVersionRecord> PcrVersions { get; private set; } = [];
 
     public IReadOnlyList<PcrStageRuleRecord> PcrStageRules { get; private set; } = [];
@@ -61,20 +64,20 @@ public sealed class WorkspacePcrModel(WorkspaceShell shell, IPcrGovernance gover
         string customRuleJustification,
         IFormFile originalDocument,
         string rawMaterialRequirement,
-        string rawMaterialKinds,
-        string rawMaterialRequiredFields,
+        string[] rawMaterialKinds,
+        string[] rawMaterialRequiredFields,
         string manufacturingRequirement,
-        string manufacturingKinds,
-        string manufacturingRequiredFields,
+        string[] manufacturingKinds,
+        string[] manufacturingRequiredFields,
         string distributionRequirement,
-        string distributionKinds,
-        string distributionRequiredFields,
+        string[] distributionKinds,
+        string[] distributionRequiredFields,
         string useRequirement,
-        string useKinds,
-        string useRequiredFields,
+        string[] useKinds,
+        string[] useRequiredFields,
         string endOfLifeRequirement,
-        string endOfLifeKinds,
-        string endOfLifeRequiredFields,
+        string[] endOfLifeKinds,
+        string[] endOfLifeRequiredFields,
         CancellationToken cancellationToken)
     {
         await using var content = originalDocument is { Length: > 0 } ? originalDocument.OpenReadStream() : null;
@@ -83,11 +86,11 @@ public sealed class WorkspacePcrModel(WorkspaceShell shell, IPcrGovernance gover
             systemBoundaryCode, permittedAllocationMethods, cutoffThresholdPercent, formulaRuleSetVersion, roundingDecimalPlaces,
             reportingRequirements, isCustomRule, customRuleJustification,
             [
-                new PcrStageInput(LifecycleStage.RawMaterial, rawMaterialRequirement, rawMaterialKinds, rawMaterialRequiredFields),
-                new PcrStageInput(LifecycleStage.Manufacturing, manufacturingRequirement, manufacturingKinds, manufacturingRequiredFields),
-                new PcrStageInput(LifecycleStage.Distribution, distributionRequirement, distributionKinds, distributionRequiredFields),
-                new PcrStageInput(LifecycleStage.Use, useRequirement, useKinds, useRequiredFields),
-                new PcrStageInput(LifecycleStage.EndOfLife, endOfLifeRequirement, endOfLifeKinds, endOfLifeRequiredFields)
+                new PcrStageInput(LifecycleStage.RawMaterial, rawMaterialRequirement, string.Join(',', rawMaterialKinds), string.Join(',', rawMaterialRequiredFields)),
+                new PcrStageInput(LifecycleStage.Manufacturing, manufacturingRequirement, string.Join(',', manufacturingKinds), string.Join(',', manufacturingRequiredFields)),
+                new PcrStageInput(LifecycleStage.Distribution, distributionRequirement, string.Join(',', distributionKinds), string.Join(',', distributionRequiredFields)),
+                new PcrStageInput(LifecycleStage.Use, useRequirement, string.Join(',', useKinds), string.Join(',', useRequiredFields)),
+                new PcrStageInput(LifecycleStage.EndOfLife, endOfLifeRequirement, string.Join(',', endOfLifeKinds), string.Join(',', endOfLifeRequiredFields))
             ]);
         var document = new EvidenceUpload(content, originalDocument?.Length ?? 0, originalDocument?.FileName ?? string.Empty,
             originalDocument?.ContentType ?? string.Empty);
@@ -117,7 +120,7 @@ public sealed class WorkspacePcrModel(WorkspaceShell shell, IPcrGovernance gover
         var catalogue = await queries.LoadPcrCatalogueAsync(cancellationToken);
         PcrVersions = catalogue.Versions;
         PcrStageRules = catalogue.StageRules;
-        Units = await queries.ListUnitsAsync(ProjectVersionId, cancellationToken);
+        Units = await queries.ListUnitsAsync(projectId: null, cancellationToken);
         PcrAffectedProjectCounts = await Db.InventoryProjectVersions.AsNoTracking()
             .Where(item => item.PcrVersionId != null)
             .GroupBy(item => item.PcrVersionId!.Value)

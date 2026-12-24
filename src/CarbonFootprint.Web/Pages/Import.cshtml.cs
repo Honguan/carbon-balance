@@ -6,6 +6,7 @@ using CarbonFootprint.Domain.Modules.Organizations;
 using CarbonFootprint.Infrastructure.Identity;
 using CarbonFootprint.Infrastructure.Persistence;
 using CarbonFootprint.Web.Security;
+using CarbonFootprint.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -26,11 +27,29 @@ public sealed class ImportModel(
     public ActivityImportOutcome? Outcome { get; private set; }
     public IReadOnlyList<ActivityImportBatchRecord> Batches { get; private set; } = [];
 
+    /// <summary>Recent inventory versions that already have activities to reuse.</summary>
+    public IReadOnlyList<(Guid Id, string Label)> Sources { get; private set; } = [];
+
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken) =>
         await LoadAsync(cancellationToken) ? Page() : NotFound();
 
-    public IActionResult OnGetTemplate() =>
-        File(Encoding.UTF8.GetBytes(ActivityImportTemplate.TemplateCsv()), "text/csv; charset=utf-8", $"{ActivityImportTemplate.Version}.csv");
+    public IActionResult OnGetTemplate() => Csv(ActivityImportTemplate.TemplateCsv(), $"{ActivityImportTemplate.Version}.csv");
+
+    /// <summary>Active activities of any inventory version of the organization, in the import template's columns.</summary>
+    public async Task<IActionResult> OnGetActivitiesAsync(Guid sourceProjectVersionId, CancellationToken cancellationToken)
+    {
+        if (!await CanEditAsync()) return Forbid();
+        if (!await db.InventoryProjectVersions.AnyAsync(item => item.Id == sourceProjectVersionId, cancellationToken)) return NotFound();
+        var activities = await db.ActivityData.AsNoTracking()
+            .Where(item => item.InventoryProjectVersionId == sourceProjectVersionId && item.RetiredAt == null)
+            .OrderBy(item => item.LifecycleStage).ThenBy(item => item.Name).ThenBy(item => item.Id)
+            .Take(ActivityImportTemplate.MaxRows).ToArrayAsync(cancellationToken);
+        return Csv(ActivityImportTemplate.ToCsv(activities.Select(ActivityInputs.From)), $"activities-{sourceProjectVersionId:N}.csv");
+    }
+
+    /// <summary>UTF-8 with a byte order mark, so spreadsheet software shows Chinese text correctly.</summary>
+    private FileContentResult Csv(string text, string fileName) =>
+        File([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(text)], "text/csv; charset=utf-8", fileName);
 
     public async Task<IActionResult> OnGetErrorsAsync(Guid batchId, CancellationToken cancellationToken)
     {
@@ -40,7 +59,7 @@ public sealed class ImportModel(
         var builder = new StringBuilder("row,column,code,message\n");
         foreach (var error in JsonSerializer.Deserialize<ImportError[]>(batch.ErrorsJson) ?? [])
             builder.Append(string.Join(',', Encode(error.Row), Encode(error.Column), Encode(error.Code), Encode(error.Message))).Append('\n');
-        return File(Encoding.UTF8.GetBytes(builder.ToString()), "text/csv; charset=utf-8", $"import-errors-{batch.Id:N}.csv");
+        return Csv(builder.ToString(), $"import-errors-{batch.Id:N}.csv");
     }
 
     public async Task<IActionResult> OnPostAsync(IFormFile? file, bool commit, CancellationToken cancellationToken)
@@ -77,6 +96,12 @@ public sealed class ImportModel(
                              select new { product.NameZhTw, item.VersionNumber, item.PeriodStart, item.PeriodEnd }).SingleOrDefaultAsync(cancellationToken);
         if (project is null) return false;
         ProjectLabel = $"{project.NameZhTw} 盤查第 {project.VersionNumber} 版（{project.PeriodStart:yyyy-MM-dd}～{project.PeriodEnd:yyyy-MM-dd}）";
+        Sources = (await (from item in db.InventoryProjectVersions.AsNoTracking()
+                          join product in db.ProductVersions.AsNoTracking() on item.ProductVersionId equals product.Id
+                          where db.ActivityData.Any(activity => activity.InventoryProjectVersionId == item.Id && activity.RetiredAt == null)
+                          orderby item.CreatedAt descending
+                          select new { item.Id, product.NameZhTw, item.VersionNumber, item.PeriodStart, item.PeriodEnd }).Take(50).ToArrayAsync(cancellationToken))
+            .Select(item => (item.Id, $"{item.NameZhTw} 盤查第 {item.VersionNumber} 版（{item.PeriodStart:yyyy-MM-dd}～{item.PeriodEnd:yyyy-MM-dd}）")).ToArray();
         Batches = await db.ActivityImportBatches.AsNoTracking().Where(item => item.InventoryProjectVersionId == ProjectVersionId)
             .OrderByDescending(item => item.CreatedAt).Take(20).ToArrayAsync(cancellationToken);
         return true;

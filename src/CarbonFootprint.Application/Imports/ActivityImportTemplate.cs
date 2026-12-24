@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Xml;
+using CarbonFootprint.Application.Exports;
 using CarbonFootprint.Application.Inventories;
 using CarbonFootprint.Domain.Modules.Inventories;
 using Microsoft.VisualBasic.FileIO;
@@ -42,6 +43,23 @@ public static class ActivityImportTemplate
         string.Join(',', Columns) + "\n"
         + "RawMaterial,Material,鋼材,供應商 A,,供應商提供,供應商,發票,INV-2026-001,100,kg,kg,,,,,,00000000-0000-0000-0000-000000000000,1,false,,measured\n";
 
+    /// <summary>Activities as template rows, so existing data can be adjusted in a spreadsheet and imported again.</summary>
+    public static string ToCsv(IEnumerable<ActivityInput> activities)
+    {
+        var builder = new StringBuilder(string.Join(',', Columns)).Append('\n');
+        foreach (var item in activities)
+        {
+            builder.AppendJoin(',', new object?[]
+            {
+                item.LifecycleStage, item.ActivityKind, item.ActivityName, item.SupplierOrScenario, item.EquipmentCategory, item.DataSourceType, item.DataProviderType,
+                item.CollectionMethod, item.SourceReference, item.RawValue, item.RawUnitCode, item.CanonicalUnitCode, item.TransportDistanceKm,
+                item.TransportWeightKg, item.UseLifetime, item.UseFrequency, item.UseConsumptionPerUse, item.FactorVersionId,
+                item.AllocationFactor, item.IsEstimated ? "true" : "false", item.EstimationReason, item.DataQuality
+            }.Select(value => SpreadsheetCsv.Encode(value, value is decimal ? "0.############################" : null))).Append('\n');
+        }
+        return builder.ToString();
+    }
+
     /// <summary>Reads CSV (UTF-8) or XLSX (first sheet) into header-keyed rows.</summary>
     public static (IReadOnlyList<string[]> Rows, ImportError? Error) ReadTable(byte[] content, string fileName)
     {
@@ -79,7 +97,7 @@ public static class ActivityImportTemplate
             string? Get(string column)
             {
                 var position = Array.IndexOf(header, column);
-                return position < 0 || position >= cells.Length || string.IsNullOrWhiteSpace(cells[position]) ? null : cells[position].Trim();
+                return position < 0 || position >= cells.Length || string.IsNullOrWhiteSpace(cells[position]) ? null : SpreadsheetCsv.Decode(cells[position].Trim());
             }
             foreach (var column in Required.Where(column => Get(column) is null))
                 rowErrors.Add(new(rowNumber, column, "IMP-REQUIRED", $"{column} 為必填。"));

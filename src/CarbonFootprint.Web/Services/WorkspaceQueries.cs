@@ -23,6 +23,9 @@ public sealed record AllocationPoolOption(Guid Id, string Name, int Version, str
 
 public sealed record StageData(
     IReadOnlyList<ActivityDataRecord> Activities,
+    int ActivityTotal,
+    int ActivityPage,
+    decimal? StageEmissions,
     ActivityDataRecord? EditingActivity,
     IReadOnlyList<EvidenceIndexRow> Evidence,
     IReadOnlyDictionary<Guid, EmissionFactorVersionRecord> ReferencedFactors,
@@ -46,6 +49,7 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
 {
     public const int MaxListedProjects = 100;
     public const int FactorPageSize = 50;
+    public const int ActivityPageSize = 50;
     public const int MaxSelectableFactors = 1000;
     public const int MaxListedCalculationLines = 200;
 
@@ -139,15 +143,25 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
     }
 
     /// <summary>
-    /// Activities of one project (one stage when given), with only the evidence and factors they reference, and the
+    /// One page of a project's activities (one stage when given) with the totals of all pages, only the evidence and factors they reference, and the
     /// published factors matching the search; the edited activity's factor is offered whatever the search.
     /// </summary>
     public async Task<StageData> LoadStageAsync(
-        Guid projectId, LifecycleStage? stage, Guid? editingActivityId, string? factorSearch, CancellationToken cancellationToken)
+        Guid projectId, LifecycleStage? stage, Guid? editingActivityId, string? factorSearch, int page, CancellationToken cancellationToken)
     {
         var active = db.ActivityData.AsNoTracking().Where(item => item.InventoryProjectVersionId == projectId && item.RetiredAt == null);
         var scoped = stage is { } value ? active.Where(item => item.LifecycleStage == (int)value) : active;
-        var activities = await scoped.OrderBy(item => item.LifecycleStage).ThenBy(item => item.Name).ToArrayAsync(cancellationToken);
+        var amounts = await (from item in scoped
+                             join factor in db.EmissionFactorVersions.AsNoTracking() on item.FactorVersionId equals factor.Id into factors
+                             from factor in factors.DefaultIfEmpty()
+                             select new { item.CanonicalValue, item.AllocationFactor, FactorValue = factor == null ? (decimal?)null : factor.Value })
+            .ToArrayAsync(cancellationToken);
+        var emissions = amounts.Any(item => item.FactorValue is null)
+            ? (decimal?)null
+            : amounts.Sum(item => ActivityEmissionFormula.Calculate(item.CanonicalValue, item.FactorValue!.Value, item.AllocationFactor));
+        page = Math.Clamp(page, 1, Math.Max(1, (amounts.Length + ActivityPageSize - 1) / ActivityPageSize));
+        var activities = await scoped.OrderBy(item => item.LifecycleStage).ThenBy(item => item.Name).ThenBy(item => item.Id)
+            .Skip((page - 1) * ActivityPageSize).Take(ActivityPageSize).ToArrayAsync(cancellationToken);
         var editing = editingActivityId is { } id
             ? await active.FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
             : null;
@@ -181,7 +195,7 @@ public sealed class WorkspaceQueries(CarbonFootprintDbContext db)
         // Display only: these rows are untracked, so the alias never reaches the global master record.
         foreach (var item in selectable.Where(item => item.OrganizationId == null && aliases.ContainsKey(item.FactorId)))
             item.Name = $"{aliases[item.FactorId]}（{item.Name}）";
-        return new StageData(activities, editing, evidence, referenced, selectable, matchingTotal);
+        return new StageData(activities, amounts.Length, page, emissions, editing, evidence, referenced, selectable, matchingTotal);
     }
 
     /// <summary>Latest run with its (capped) lines and warnings, plus the difference against the previous run.</summary>

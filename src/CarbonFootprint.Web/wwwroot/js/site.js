@@ -111,6 +111,8 @@ const initializeSite = (root = document) => {
         const factorSelect = form.querySelector("[data-factor-select]");
         const allocationInput = form.querySelector("[name='allocationFactor']");
         const output = form.querySelector("[data-emission-preview]");
+        const estimatedInput = form.querySelector("[name='isEstimated']");
+        const reasonGroup = form.querySelector("[data-estimation-reason]");
         const selectedFormulaKind = () => kindSelect?.selectedOptions[0]?.dataset.formulaKind;
 
         const setGroupState = (selector, enabled) => {
@@ -147,7 +149,7 @@ const initializeSite = (root = document) => {
                 : null;
         };
 
-        const updatePreview = () => {
+        const updatePreview = (event) => {
             const formulaKind = selectedFormulaKind();
             const isTransport = formulaKind === "transport";
             const isUse = formulaKind === "use";
@@ -163,18 +165,30 @@ const initializeSite = (root = document) => {
             if (isTransport) {
                 rawUnitSelect.value = "tonne-km";
                 canonicalUnitSelect.value = "tonne-km";
+            } else if (event?.target === factorSelect && factorSelect?.value) {
+                // The factor decides the calculation unit; an entered unit of the same dimension is kept and converted.
+                canonicalUnitSelect.value = factorSelect.selectedOptions[0].dataset.factorUnit;
+                const dimension = (select) => select?.selectedOptions?.[0]?.dataset.dimension;
+                if (dimension(rawUnitSelect) !== dimension(canonicalUnitSelect)) {
+                    rawUnitSelect.value = canonicalUnitSelect.value;
+                }
+            }
+            if (reasonGroup) {
+                reasonGroup.hidden = !estimatedInput?.checked;
+                const reason = reasonGroup.querySelector("textarea");
+                if (reason) reason.required = Boolean(estimatedInput?.checked);
             }
 
             const requiredFactorUnit = isTransport ? "tonne-km" : canonicalUnitSelect?.value;
             const factorQuery = factorFilter?.value.trim().toLocaleLowerCase("zh-TW") ?? "";
             factorSelect?.querySelectorAll("option[value]").forEach((option) => {
-                const matchesUnit = !option.value || option.dataset.factorUnit === requiredFactorUnit;
                 const matchesQuery = !factorQuery
                     || (option.dataset.factorSearch ?? option.textContent).toLocaleLowerCase("zh-TW").includes(factorQuery);
-                option.disabled = Boolean(option.value) && !matchesUnit;
+                option.disabled = Boolean(option.value) && isTransport && option.dataset.factorUnit !== requiredFactorUnit;
                 option.hidden = Boolean(option.value) && !matchesQuery && !option.selected;
             });
-            if (factorSelect?.selectedOptions[0]?.disabled) {
+            const chosenFactor = factorSelect?.selectedOptions[0];
+            if (chosenFactor?.value && chosenFactor.dataset.factorUnit !== requiredFactorUnit) {
                 factorSelect.value = "";
             }
 
@@ -203,6 +217,16 @@ const initializeSite = (root = document) => {
 
 document.addEventListener("DOMContentLoaded", () => {
     initializeSite();
+    document.querySelectorAll("form[data-unsaved='true']").forEach((form) => {
+        const folded = form.closest?.("details");
+        if (folded) folded.open = true;
+    });
+    // A field the browser refuses must be visible, also when it is in a folded part of the form.
+    document.addEventListener("invalid", (event) => {
+        for (let part = event.target.closest?.("details:not([open])"); part; part = part.parentElement?.closest("details:not([open])")) {
+            part.open = true;
+        }
+    }, true);
     const snapshot = (form) => JSON.stringify(Array.from(new FormData(form), ([name, value]) =>
         [name, value instanceof File ? [value.name, value.size, value.name ? value.lastModified : 0] : value]));
     const originals = new Map(Array.from(document.querySelectorAll("form[method='post']"),
