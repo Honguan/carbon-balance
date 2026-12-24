@@ -26,7 +26,7 @@ async function completeTotpLogin(page, sharedKey, testInvalidCode = false) {
         await codeInput.fill(currentCode === "000000" ? "111111" : "000000");
         await page.locator("form button[type=submit]").click();
         await expectUrl(page, "/Identity/Account/LoginWith2fa", "Invalid TOTP escaped the challenge");
-        await page.getByText(/Invalid authenticator code/i).waitFor({ state: "visible" });
+        await page.getByText("驗證碼不正確。", { exact: false }).waitFor({ state: "visible" });
         await page.goto(`${baseUrl}/Identity/Account/LoginWith2fa?returnUrl=%2FWorkspace`, { waitUntil: "domcontentloaded" });
     }
     await codeInput.fill(totp(sharedKey));
@@ -204,7 +204,16 @@ try {
     }
     await page.getByRole("button", { name: "建立帳號並寄送確認信" }).click();
     await expectUrl(page, "/Identity/Account/Login", "Registration did not return to login");
-    await page.getByText(/(初始管理者|帳號)已建立/).waitFor({ state: "visible" });
+    await page.getByText(/初始管理者已建立|註冊已受理/).waitFor({ state: "visible" });
+
+    await page.goto(`${baseUrl}/Identity/Account/Register`, { waitUntil: "domcontentloaded" });
+    await page.locator('input[name="Input.DisplayName"]').fill("E2E 重複註冊");
+    await page.locator('input[name="Input.Email"]').fill(testEmail);
+    await page.locator('input[name="Input.Password"]').fill(testPassword);
+    await page.locator('input[name="Input.ConfirmPassword"]').fill(testPassword);
+    await page.getByRole("button", { name: "建立帳號並寄送確認信" }).click();
+    await expectUrl(page, "/Identity/Account/Login", "A repeated registration revealed the existing account");
+    await page.getByText("註冊已受理").waitFor({ state: "visible" });
 
     await page.locator('input[name="Input.Identifier"]').fill(testEmail);
     await page.locator('input[name="Input.Password"]').fill(testPassword);
@@ -326,7 +335,7 @@ try {
     await expectUrl(staleEnrollmentPage, "/Identity/Account/Login", "Authenticator key generation did not invalidate the pre-change session");
     await staleEnrollmentContext.close();
     await page.locator('input[name="Input.Code"]').fill(totp(sharedKey));
-    await page.getByRole("button", { name: "Verify", exact: true }).click();
+    await page.getByRole("button", { name: "驗證並啟用", exact: true }).click();
     await expectUrl(page, "/Identity/Account/Manage/ShowRecoveryCodes", "Authenticator enrollment did not issue recovery codes");
     let recoveryCodes = (await page.locator("code").allTextContents()).map((code) => code.trim()).filter(Boolean);
     assert(recoveryCodes.length > 0, "Authenticator enrollment did not issue recovery codes.");
@@ -334,6 +343,10 @@ try {
     await page.goto(`${baseUrl}/Workspace`, { waitUntil: "domcontentloaded" });
     await expectUrl(page, "/Workspace", "Completed enrollment invalidated the current session");
     assert(await page.locator("#invitationEmail").isDisabled(), "Enrollment refresh incorrectly granted an MFA login claim.");
+
+    await page.goto(`${baseUrl}/Identity/Account/Manage/DeletePersonalData`, { waitUntil: "domcontentloaded" });
+    await page.getByText("不能自行刪除", { exact: false }).waitFor({ state: "visible" });
+    assert(await page.locator('input[name="Input.Password"]').count() === 0, "An organization member was offered account deletion.");
 
     const preRecoveryCodeRotationCookie = (await context.cookies(baseUrl))
         .find((cookie) => cookie.name.includes("Identity.Application"));
@@ -392,7 +405,7 @@ try {
     await page.locator('input[name="Input.RecoveryCode"]').fill(recoveryCodes[0]);
     await page.locator("form button[type=submit]").click();
     await expectUrl(page, "/Identity/Account/LoginWithRecoveryCode", "Consumed recovery code was accepted twice");
-    await page.getByText(/Invalid recovery code/i).waitFor({ state: "visible" });
+    await page.getByText("復原碼不正確或已使用過。").waitFor({ state: "visible" });
     await page.goto(`${baseUrl}/Identity/Account/LoginWith2fa?returnUrl=%2FWorkspace`, { waitUntil: "domcontentloaded" });
     await page.locator('input[name="Input.TwoFactorCode"]').fill(totp(sharedKey));
     await page.locator("form button[type=submit]").click();
@@ -439,8 +452,14 @@ try {
 
     const pcrDocumentPath = path.join(artifactsDirectory, "e2e-pcr.txt");
     await fs.writeFile(pcrDocumentPath, "Controlled E2E PCR source document.", "utf8");
+    // Creation forms are folded once there is something to list.
+    async function unfold(selector) {
+        const folded = page.locator(`${selector}:not([open]) > summary`);
+        if (await folded.count()) await folded.click();
+    }
     async function createPcr(registrationNumber, versionNumber, validTo, title) {
         await page.goto(`${baseUrl}/Workspace/pcr`, { waitUntil: "networkidle" });
+        await unfold("#create-pcr");
         await page.locator("#registrationNumber").fill(registrationNumber);
         await page.locator("#pcrTitle").fill(title);
         await page.locator("#pcrVersionNumber").fill(String(versionNumber));
@@ -463,6 +482,7 @@ try {
 
     async function createInventory(productLabel, functionalUnit) {
         await page.goto(`${baseUrl}/Workspace/inventory`, { waitUntil: "networkidle" });
+        await unfold("#create-inventory");
         const productSelect = page.locator("#productVersionId");
         const pcrSelect = page.locator("#pcrVersionId");
         await expectSelectOptions(productSelect, 3, "Product-version select failed after reload");
@@ -563,11 +583,10 @@ try {
     await expectSelectOptions(rawUnitSelect, 4, "Raw-unit select is unusable");
     await expectSelectOptions(canonicalUnitSelect, 4, "Canonical-unit select is unusable");
     await expectSelectOptions(publishedFactorSelect, 2, "Published factor select is unusable");
-    await rawUnitSelect.selectOption("kg");
-    await canonicalUnitSelect.selectOption("kg");
     const publishedFactorValue = await publishedFactorSelect.locator("option").filter({ hasText: factorName }).getAttribute("value");
     assert(publishedFactorValue, "Published factor option did not expose a stable value.");
     await publishedFactorSelect.selectOption(publishedFactorValue);
+    assert(await rawUnitSelect.inputValue() === "kg" && await canonicalUnitSelect.inputValue() === "kg", "Choosing a factor did not set the units.");
     await page.locator("#activity-raw-material").selectOption("主要原物料");
     await page.locator("#source-type-raw-material").selectOption("一級數據－供應商提供");
     await page.locator("#provider-raw-material").selectOption("供應商");
@@ -592,6 +611,7 @@ try {
     // Readiness gate (#22): a fresh PCR requires only raw materials, so one evidenced activity can reach a real submission.
     const readinessPcrRegistration = `PCR-READY-${Date.now()}`;
     await page.goto(`${baseUrl}/Workspace/pcr`, { waitUntil: "networkidle" });
+    await unfold("#create-pcr");
     for (const stage of ["manufacturing", "distribution", "use", "endOfLife"]) {
         await page.locator(`select[name="${stage}Requirement"]`).selectOption("Optional");
     }
@@ -612,6 +632,7 @@ try {
     await publishPcrFixture(readinessPcrRegistration, 1);
 
     await page.goto(`${baseUrl}/Workspace/inventory`, { waitUntil: "networkidle" });
+    await unfold("#create-inventory");
     await page.locator("#productVersionId").selectOption({ label: "E2E 產品 A 第 1 版" });
     await page.locator("#pcrVersionId").selectOption({ label: `${readinessPcrRegistration} 第 1 版－E2E 送審就緒 PCR` });
     await page.locator("#functionalUnit").fill("1 件 E2E 產品 A");
@@ -636,8 +657,6 @@ try {
     await expectUrl(page, "/Workspace/lifecycle", "Readiness finding did not link to its lifecycle stage");
 
     await page.goto(`${baseUrl}/Workspace/lifecycle?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
-    await page.locator('select[name="rawUnitCode"]').first().selectOption("kg");
-    await page.locator('select[name="canonicalUnitCode"]').first().selectOption("kg");
     await page.locator('select[name="factorVersionId"]').first().selectOption(publishedFactorValue);
     await page.locator("#activity-raw-material").selectOption("主要原物料");
     await page.locator("#source-type-raw-material").selectOption("一級數據－供應商提供");
@@ -688,13 +707,14 @@ try {
     assert(evidenceState.links === 3 && evidenceState.active === 2, `Evidence links were ${JSON.stringify(evidenceState)}.`);
     assert(evidenceState.downloads === 1, `Expected one recorded evidence download, found ${evidenceState.downloads}.`);
 
+    await page.goto(`${baseUrl}/Workspace/inventory?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
     for (const stageName of ["製造階段", "配送與銷售階段", "使用階段", "廢棄處理階段"]) {
-        await page.goto(`${baseUrl}/Workspace/inventory?projectVersionId=${readyProjectId}`, { waitUntil: "networkidle" });
-        const stageForm = page.locator("form", { has: page.locator("label", { hasText: `${stageName}適用` }) });
-        await stageForm.locator('input[name="isApplicable"]').uncheck();
-        await stageForm.locator('input[name="reason"]').fill(`E2E：${stageName}不在本次盤查邊界內`);
-        await Promise.all([page.waitForLoadState("networkidle"), stageForm.getByRole("button", { name: "更新階段" }).click()]);
+        const stage = page.locator(".stage-choice", { has: page.locator("label", { hasText: `${stageName}適用` }) });
+        await stage.locator('input[type="checkbox"]').uncheck();
+        await stage.locator('input[name$=".Reason"]').fill(`E2E：${stageName}不在本次盤查邊界內`);
     }
+    await page.getByRole("button", { name: "儲存階段適用性" }).click();
+    await page.getByText("階段適用性已儲存。").waitFor({ state: "visible" });
     await expectBlocked(["RDY-CALC-MISSING"], "Complete inventory without a calculation");
 
     await page.getByRole("button", { name: "凍結輸入並計算" }).click();

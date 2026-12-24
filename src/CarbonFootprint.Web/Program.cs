@@ -120,9 +120,20 @@ builder.Services.AddScoped<IAuthorizationHandler, OrganizationPermissionHandler>
 builder.Services.AddScoped<CarbonFootprint.Application.Operations.IOperationAuthorizer, OperationAuthorizer>();
 builder.Services.AddScoped<IAuthorizationHandler, MfaEnabledHandler>();
 builder.Services.AddScoped<RefreshAuthenticatorSessionFilter>();
-builder.Services.AddRazorPages(options => options.Conventions.AddAreaPageApplicationModelConvention(
-    "Identity", "/Account/Manage/EnableAuthenticator",
-    model => model.Filters.Add(new ServiceFilterAttribute(typeof(RefreshAuthenticatorSessionFilter)))));
+builder.Services.AddScoped<AccountDeletionFilter>();
+builder.Services.AddScoped<IdentityErrorDescriber, ZhTwIdentityErrorDescriber>();
+builder.Services.AddRazorPages(options =>
+{
+    options.Conventions.AddAreaPageApplicationModelConvention(
+        "Identity", "/Account/Manage/EnableAuthenticator",
+        model => model.Filters.Add(new ServiceFilterAttribute(typeof(RefreshAuthenticatorSessionFilter))));
+    options.Conventions.AddAreaPageApplicationModelConvention(
+        "Identity", "/Account/Manage/DeletePersonalData",
+        model => model.Filters.Add(new ServiceFilterAttribute(typeof(AccountDeletionFilter))));
+    options.Conventions.AddAreaFolderApplicationModelConvention(
+        "Identity", "/Account",
+        model => model.Filters.Add(new IdentityTextPageFilter()));
+});
 builder.Services.AddProblemDetails();
 var dataProtectionPath = builder.Configuration["DataProtection:KeyPath"];
 if (!string.IsNullOrWhiteSpace(dataProtectionPath))
@@ -410,13 +421,23 @@ app.Use(async (context, next) =>
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRateLimiter();
-// Admission runs before any multipart body is read so excess uploads never reach model-binding temp storage.
+app.UseRouting();
+app.Use((context, next) => WorkspaceQueryTelemetry.MeasureAsync(context, next, app.Logger));
+app.UseAuthentication();
+// Every multipart form belongs to a signed-in page. Anonymous requests are challenged and excess uploads refused
+// before the body is read, so neither reaches model-binding temp storage.
 app.Use(async (context, next) =>
 {
     if (!HttpMethods.IsPost(context.Request.Method) || !context.Request.HasFormContentType
         || !context.Request.ContentType!.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase))
     {
         await next(context);
+        return;
+    }
+
+    if (context.User.Identity?.IsAuthenticated != true)
+    {
+        await context.ChallengeAsync();
         return;
     }
 
@@ -438,9 +459,6 @@ app.Use(async (context, next) =>
     context.RequestAborted = deadline.Token;
     await next(context);
 });
-app.UseRouting();
-app.Use((context, next) => WorkspaceQueryTelemetry.MeasureAsync(context, next, app.Logger));
-app.UseAuthentication();
 app.Use(async (context, next) =>
 {
     if ((context.Request.Path.Equals("/Identity/Account/LoginWith2fa")

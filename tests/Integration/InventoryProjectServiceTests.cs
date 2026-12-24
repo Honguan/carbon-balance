@@ -43,16 +43,24 @@ public sealed class InventoryProjectServiceTests
         await using var db = Db(fixture.OrganizationId);
         var service = Service(db, fixture, allowed: true);
 
-        var mandatory = await service.SetStageApplicabilityAsync(Context(), fixture.RawMaterialStageId, false, "skip", Version(fixture, fixture.RawMaterialStageId), default);
-        Assert.Equal("階段適用性不可違反已選 PCR 的必要或禁止規則。", mandatory.Message);
-        var noReason = await service.SetStageApplicabilityAsync(Context(), fixture.UseStageId, false, " ", Version(fixture, fixture.UseStageId), default);
-        Assert.Equal("不適用階段必須填寫原因。", noReason.Message);
-        var withActivity = await service.SetStageApplicabilityAsync(Context(), fixture.ManufacturingStageId, false, "n/a", Version(fixture, fixture.ManufacturingStageId), default);
-        Assert.Equal("已有活動數據的階段不可標記為不適用。", withActivity.Message);
+        var mandatory = await service.SetStageApplicabilityAsync(Context(), fixture.ProjectId, [new(fixture.RawMaterialStageId, false, "skip", Version(fixture, fixture.RawMaterialStageId))], default);
+        Assert.Equal("原料取得階段：階段適用性不可違反已選 PCR 的必要或禁止規則。", mandatory.Details!.Single());
+        var noReason = await service.SetStageApplicabilityAsync(Context(), fixture.ProjectId, [new(fixture.UseStageId, false, " ", Version(fixture, fixture.UseStageId))], default);
+        Assert.Equal("使用階段：不適用階段必須填寫原因。", noReason.Details!.Single());
+        var withActivity = await service.SetStageApplicabilityAsync(Context(), fixture.ProjectId, [new(fixture.ManufacturingStageId, false, "n/a", Version(fixture, fixture.ManufacturingStageId))], default);
+        Assert.Equal("製造階段：已有活動數據的階段不可標記為不適用。", withActivity.Details!.Single());
         Assert.Equal(OperationStatus.Conflict,
-            (await service.SetStageApplicabilityAsync(Context(), fixture.UseStageId, false, "n/a", Version(fixture, fixture.UseStageId) + 1, default)).Status);
+            (await service.SetStageApplicabilityAsync(Context(), fixture.ProjectId, [new(fixture.UseStageId, false, "n/a", Version(fixture, fixture.UseStageId) + 1)], default)).Status);
 
-        var changed = await service.SetStageApplicabilityAsync(Context(), fixture.UseStageId, false, " not used ", Version(fixture, fixture.UseStageId), default);
+        // One refused stage keeps the whole submission from being applied.
+        var partly = await service.SetStageApplicabilityAsync(Context(), fixture.ProjectId,
+            [new(fixture.UseStageId, false, "n/a", Version(fixture, fixture.UseStageId)), new(fixture.RawMaterialStageId, false, "skip", Version(fixture, fixture.RawMaterialStageId))], default);
+        Assert.Single(partly.Details!);
+        await using (var unchanged = Db(fixture.OrganizationId))
+            Assert.True((await unchanged.LifecycleStageDeclarations.AsNoTracking().SingleAsync(item => item.Id == fixture.UseStageId)).IsApplicable);
+        Assert.Equal(OperationStatus.NotFound, (await service.SetStageApplicabilityAsync(Context(), Guid.NewGuid(), [new(fixture.UseStageId, false, "n/a", 0)], default)).Status);
+
+        var changed = await service.SetStageApplicabilityAsync(Context(), fixture.ProjectId, [new(fixture.UseStageId, false, " not used ", Version(fixture, fixture.UseStageId))], default);
         Assert.True(changed.Succeeded);
         Assert.Equal(fixture.ProjectId, changed.ProjectVersionId);
 
@@ -70,7 +78,7 @@ public sealed class InventoryProjectServiceTests
         await using var db = Db(fixture.OrganizationId);
 
         var result = await Service(db, fixture, allowed: true)
-            .SetStageApplicabilityAsync(Context(), fixture.UseStageId, false, "n/a", Version(fixture, fixture.UseStageId), default);
+            .SetStageApplicabilityAsync(Context(), fixture.ProjectId, [new(fixture.UseStageId, false, "n/a", Version(fixture, fixture.UseStageId))], default);
 
         Assert.Equal(OperationStatus.BadRequest, result.Status);
     }

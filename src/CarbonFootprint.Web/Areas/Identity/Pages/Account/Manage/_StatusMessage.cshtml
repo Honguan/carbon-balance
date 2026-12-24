@@ -1,0 +1,9 @@
+@model string?
+
+@if (!string.IsNullOrEmpty(Model))
+{
+    var isError = Model.StartsWith("Error", StringComparison.Ordinal) || Model.StartsWith("Unexpected", StringComparison.Ordinal);
+    <div class="alert @(isError ? "alert-danger" : "alert-success")" role="@(isError ? "alert" : "status")">
+        @CarbonFootprint.Web.Security.IdentityText.Translate(Model)
+    </div>
+}

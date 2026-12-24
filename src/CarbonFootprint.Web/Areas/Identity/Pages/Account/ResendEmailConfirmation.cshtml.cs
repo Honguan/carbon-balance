@@ -12,13 +12,19 @@ namespace CarbonFootprint.Web.Areas.Identity.Pages.Account;
 [AllowAnonymous]
 public sealed class ResendEmailConfirmationModel : PageModel
 {
+    /// <summary>Shown for every address, so the page does not tell whether an account exists.</summary>
+    private const string SentMessage = "若此 Email 已註冊且尚未確認，確認信已寄出，請前往信箱開啟連結。幾分鐘內沒收到時，請檢查垃圾信件匣或聯絡系統管理者。";
+
+    private readonly ILogger<ResendEmailConfirmationModel> _logger;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IEmailSender<ApplicationUser> _emailSender;
 
     public ResendEmailConfirmationModel(
         UserManager<ApplicationUser> userManager,
-        IEmailSender<ApplicationUser> emailSender)
+        IEmailSender<ApplicationUser> emailSender,
+        ILogger<ResendEmailConfirmationModel> logger)
     {
+        _logger = logger;
         _userManager = userManager;
         _emailSender = emailSender;
     }
@@ -39,7 +45,7 @@ public sealed class ResendEmailConfirmationModel : PageModel
         var user = await _userManager.FindByEmailAsync(email);
         if (user is null || await _userManager.IsEmailConfirmedAsync(user))
         {
-            StatusMessage = "若此 Email 尚未確認，系統已重新寄送確認信。";
+            StatusMessage = SentMessage;
             return Page();
         }
 
@@ -49,24 +55,19 @@ public sealed class ResendEmailConfirmationModel : PageModel
             "/Account/ConfirmEmail",
             pageHandler: null,
             values: new { area = "Identity", userId = user.Id, code = confirmationCode },
-            protocol: Request.Scheme);
-
-        if (string.IsNullOrWhiteSpace(confirmationLink))
-        {
-            ModelState.AddModelError(string.Empty, "無法產生確認連結，請稍後再試。");
-            return Page();
-        }
+            protocol: Request.Scheme)
+            ?? throw new InvalidOperationException("無法產生確認連結。");
 
         try
         {
             await _emailSender.SendConfirmationLinkAsync(user, email, confirmationLink);
-            StatusMessage = "確認信已寄出，請前往信箱開啟確認連結。";
         }
-        catch
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            ModelState.AddModelError(string.Empty, "確認信寄送失敗，請確認郵件服務後再試。");
+            _logger.LogError(exception, "Confirmation email delivery failed.");
         }
 
+        StatusMessage = SentMessage;
         return Page();
     }
 

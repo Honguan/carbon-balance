@@ -50,6 +50,7 @@ public sealed class TransportLegTests
         Assert.True((await Save(Transport(leg with { Sequence = 2, Origin = "基隆港", Destination = "東京港", Mode = TransportMode.Sea, VehicleClass = "貨櫃船" }, km: 2100m))).Succeeded);
         Assert.Contains("已有第 2 段", (await Save(Transport(leg with { ChainName = "出貨", Sequence = 2 }))).Message);
         Assert.Contains("裝載率必須大於 0 且不超過 1。", (await Save(Transport(leg with { Sequence = 3, LoadFactor = 2m }))).Details!);
+        Assert.False((await Save(Transport(leg with { Sequence = TransportLeg.MaxSequence + 1 }))).Succeeded);
         Assert.Contains("只有運輸活動可以設定運輸路段", (await Save(Transport(leg with { Sequence = 3 }, kind: ActivityDataKind.Material))).Message);
         await using (var db = Db(fixture.OrganizationId))
         {

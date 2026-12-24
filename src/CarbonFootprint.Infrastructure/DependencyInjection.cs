@@ -82,7 +82,8 @@ public static class DependencyInjection
             })
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<CarbonFootprintDbContext>()
-            .AddUserManager<SecurityStampUserManager>();
+            .AddUserManager<SecurityStampUserManager>()
+            .AddSignInManager<EverySignInTwoFactorManager>();
         services.AddScoped<IPasswordValidator<ApplicationUser>, CompromisedPasswordValidator>();
         services.AddScoped<IClaimsTransformation, OrganizationClaimsTransformation>();
         services.ConfigureApplicationCookie(options =>

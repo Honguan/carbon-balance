@@ -10,6 +10,9 @@ namespace CarbonFootprint.Web.Areas.Identity.Pages.Account;
 [AllowAnonymous]
 public sealed class LoginModel : PageModel
 {
+    /// <summary>Shown for every failed sign-in, whether the account is unknown, locked or given a wrong password.</summary>
+    private const string FailureMessage = "帳號或密碼不正確。連續輸入錯誤多次會暫停登入 5 分鐘。";
+
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly UserManager<ApplicationUser> _userManager;
 
@@ -65,11 +68,12 @@ public sealed class LoginModel : PageModel
 
         if (user is null)
         {
-            ModelState.AddModelError(string.Empty, "帳號或密碼不正確。");
+            // Same hashing work as a known account.
+            _userManager.PasswordHasher.HashPassword(new ApplicationUser(), Input.Password);
+            ModelState.AddModelError(string.Empty, FailureMessage);
             return Page();
         }
 
-        await _signInManager.ForgetTwoFactorClientAsync();
         var passwordResult = await _signInManager.PasswordSignInAsync(
             user,
             Input.Password,
@@ -84,13 +88,7 @@ public sealed class LoginModel : PageModel
             return RedirectToPage("./LoginWith2fa", new { ReturnUrl = returnUrl, RememberMe = Input.RememberMe });
         }
 
-        if (passwordResult.IsLockedOut)
-        {
-            ModelState.AddModelError(string.Empty, "登入嘗試次數過多，請在 5 分鐘後再試。");
-            return Page();
-        }
-
-        if (passwordResult.IsNotAllowed)
+        if (passwordResult.IsNotAllowed && await IsOwnPasswordAsync(user))
         {
             ModelState.AddModelError(string.Empty, "此帳號尚未完成 Email 確認，請先開啟確認信或重新寄送確認信。");
             return Page();
@@ -98,7 +96,7 @@ public sealed class LoginModel : PageModel
 
         if (!passwordResult.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, "帳號或密碼不正確。");
+            ModelState.AddModelError(string.Empty, FailureMessage);
             return Page();
         }
 
@@ -108,6 +106,15 @@ public sealed class LoginModel : PageModel
         }
 
         return RedirectToPage("/Workspace", new { area = string.Empty });
+    }
+
+    /// <summary>Checks the password of an account that may not sign in yet, counting failures toward lockout.</summary>
+    private async Task<bool> IsOwnPasswordAsync(ApplicationUser user)
+    {
+        if (await _userManager.IsLockedOutAsync(user)) return false;
+        if (await _userManager.CheckPasswordAsync(user, Input.Password)) return true;
+        await _userManager.AccessFailedAsync(user);
+        return false;
     }
 
     public sealed class InputModel

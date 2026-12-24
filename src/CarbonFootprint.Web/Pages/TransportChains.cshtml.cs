@@ -46,7 +46,7 @@ public sealed class TransportChainsModel(CarbonFootprintDbContext db, IAuthoriza
             .Select(group =>
             {
                 var legs = group.OrderBy(item => item.Leg.Sequence).ToArray();
-                var max = legs[^1].Leg.Sequence;
+                var max = Math.Min(legs[^1].Leg.Sequence, TransportLeg.MaxSequence);
                 return new ChainView(group.Key, legs, legs.Sum(item => item.Emissions),
                     Enumerable.Range(1, max).Except(legs.Select(item => item.Leg.Sequence)).ToArray());
             }).ToArray();

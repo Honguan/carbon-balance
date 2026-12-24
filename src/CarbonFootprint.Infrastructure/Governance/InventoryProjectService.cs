@@ -152,45 +152,64 @@ public sealed class InventoryProjectService(CarbonFootprintDbContext db, IOperat
     }
 
     public async Task<OperationResult> SetStageApplicabilityAsync(
-        OperationContext context, Guid stageDeclarationId, bool isApplicable, string? reason, uint rowVersion, CancellationToken cancellationToken)
+        OperationContext context, Guid projectVersionId, IReadOnlyList<StageApplicabilityInput> stages, CancellationToken cancellationToken)
     {
         if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.EditInventory, requireMfa: false)) return OperationResult.Forbidden;
-        var declaration = await db.LifecycleStageDeclarations.SingleOrDefaultAsync(item => item.Id == stageDeclarationId, cancellationToken);
-        if (declaration is null) return OperationResult.NotFound;
-        if (rowVersion != declaration.RowVersion) return await StaleAsync(context, "SetStageApplicability", StageResource, declaration.Id, cancellationToken);
-        var project = await db.InventoryProjectVersions.SingleAsync(item => item.Id == declaration.InventoryProjectVersionId, cancellationToken);
+        var project = await db.InventoryProjectVersions.SingleOrDefaultAsync(item => item.Id == projectVersionId, cancellationToken);
+        if (project is null) return OperationResult.NotFound;
         if (!InventoryWorkflow.AllowsEditing(Enum.Parse<InventoryWorkflowStatus>(project.WorkflowStatus))) return OperationResult.BadRequest;
+        var declarations = await db.LifecycleStageDeclarations.Where(item => item.InventoryProjectVersionId == projectVersionId)
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+        if (stages.Count == 0 || stages.DistinctBy(item => item.Id).Count() != stages.Count || stages.Any(item => !declarations.ContainsKey(item.Id)))
+            return OperationResult.NotFound;
+        var requirements = await db.PcrStageRules.AsNoTracking().Where(item => item.PcrVersionId == project.PcrVersionId)
+            .ToDictionaryAsync(item => item.LifecycleStage, item => item.Requirement, cancellationToken);
+        var stagesWithActivities = await db.ActivityData.Where(item => item.InventoryProjectVersionId == projectVersionId && item.RetiredAt == null)
+            .Select(item => item.LifecycleStage).Distinct().ToArrayAsync(cancellationToken);
 
-        var pcrStageRule = project.PcrVersionId.HasValue
-            ? await db.PcrStageRules.AsNoTracking().SingleOrDefaultAsync(
-                item => item.PcrVersionId == project.PcrVersionId.Value && item.LifecycleStage == declaration.LifecycleStage, cancellationToken)
-            : null;
-        if (pcrStageRule is not null
-            && Enum.TryParse<PcrStageRequirement>(pcrStageRule.Requirement, out var requirement)
-            && ((requirement == PcrStageRequirement.Mandatory && !isApplicable) || (requirement == PcrStageRequirement.Prohibited && isApplicable)))
+        var errors = new List<string>();
+        var changed = new List<LifecycleStageDeclarationRecord>();
+        foreach (var input in stages)
         {
-            return OperationResult.Invalid("stage", "階段適用性不可違反已選 PCR 的必要或禁止規則。");
+            var declaration = declarations[input.Id];
+            if (input.RowVersion != declaration.RowVersion)
+                return await StaleAsync(context, "SetStageApplicability", StageResource, declaration.Id, cancellationToken);
+            var reason = input.IsApplicable ? string.Empty : input.Reason?.Trim() ?? string.Empty;
+            if (input.IsApplicable == declaration.IsApplicable && reason == declaration.Reason) continue;
+
+            var name = InventoryLabels.Stage((LifecycleStage)declaration.LifecycleStage);
+            if (Enum.TryParse<PcrStageRequirement>(requirements.GetValueOrDefault(declaration.LifecycleStage), out var requirement)
+                && ((requirement == PcrStageRequirement.Mandatory && !input.IsApplicable) || (requirement == PcrStageRequirement.Prohibited && input.IsApplicable)))
+                errors.Add($"{name}：階段適用性不可違反已選 PCR 的必要或禁止規則。");
+            else if (!input.IsApplicable && reason.Length == 0) errors.Add($"{name}：不適用階段必須填寫原因。");
+            else if (reason.Length > 2000) errors.Add($"{name}：不適用原因不可超過 2000 字。");
+            else if (!input.IsApplicable && stagesWithActivities.Contains(declaration.LifecycleStage))
+                errors.Add($"{name}：已有活動數據的階段不可標記為不適用。");
+            else
+            {
+                declaration.IsApplicable = input.IsApplicable;
+                declaration.Reason = reason;
+                changed.Add(declaration);
+            }
         }
-        if (!isApplicable && string.IsNullOrWhiteSpace(reason)) return OperationResult.Invalid("stage", "不適用階段必須填寫原因。");
-        if (!isApplicable && await db.ActivityData.AnyAsync(
-                item => item.InventoryProjectVersionId == project.Id && item.LifecycleStage == declaration.LifecycleStage && item.RetiredAt == null,
-                cancellationToken))
+        if (errors.Count > 0)
         {
-            return OperationResult.Invalid("stage", "已有活動數據的階段不可標記為不適用。");
+            db.ChangeTracker.Clear();
+            return OperationResult.Invalid("stage", errors);
         }
 
-        declaration.IsApplicable = isApplicable;
-        declaration.Reason = isApplicable ? string.Empty : reason!.Trim();
-        OperationAudit.AppendTracked(db, context, OrganizationId, "inventory.stage.applicability.changed", StageResource, declaration.Id);
+        foreach (var declaration in changed)
+            OperationAudit.AppendTracked(db, context, OrganizationId, "inventory.stage.applicability.changed", StageResource, declaration.Id);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException exception)
         {
-            return await StaleAsync(context, "SetStageApplicability", StageResource, declaration.Id, cancellationToken);
+            var staleId = (exception.Entries[0].Entity as LifecycleStageDeclarationRecord)?.Id ?? changed[0].Id;
+            return await StaleAsync(context, "SetStageApplicability", StageResource, staleId, cancellationToken);
         }
-        return OperationResult.Success(projectVersionId: project.Id);
+        return OperationResult.Success("階段適用性已儲存。", project.Id);
     }
 
     /// <summary>Trimmed free-text declarations and the reasons they cannot be stored.</summary>

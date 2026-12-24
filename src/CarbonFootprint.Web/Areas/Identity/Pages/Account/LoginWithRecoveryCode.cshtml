@@ -1,0 +1,23 @@
+@page
+@model Microsoft.AspNetCore.Identity.UI.V5.Pages.Account.Internal.LoginWithRecoveryCodeModel
+@{
+    ViewData["Title"] = "使用復原碼登入";
+    ViewData["BodyClass"] = "auth-page";
+}
+
+<section class="account-card auth-card" aria-labelledby="account-title">
+    <h1 id="account-title">使用復原碼登入</h1>
+    <p class="auth-card__intro">輸入啟用兩步驟驗證時保存的任一組復原碼。每組只能使用一次。</p>
+    <form method="post" class="auth-form" novalidate>
+        <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+        <div class="field-group">
+            <label asp-for="Input.RecoveryCode">復原碼</label>
+            <div class="field-control">
+                <input asp-for="Input.RecoveryCode" autocomplete="off" autocapitalize="characters" spellcheck="false" autofocus />
+            </div>
+            <span asp-validation-for="Input.RecoveryCode" class="field-error"></span>
+        </div>
+        <button type="submit" class="btn-carbon btn-carbon--wide">登入</button>
+    </form>
+    <a class="auth-back" href="/Identity/Account/Login">← 返回登入</a>
+</section>
