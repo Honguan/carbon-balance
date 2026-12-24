@@ -20,7 +20,7 @@
 | `transport-legs.csv` | CSV | 多段運輸路段（運輸鏈、順序、起訖、方式、等級、燃料、距離來源、裝載率／空回／冷藏假設、公式輸入、係數與佐證雜湊；取自快照） |
 | `evidence-index.csv` | CSV | 計算當時有效的佐證連結，標示是否與快照雜湊一致 |
 | `validation-report.csv` | CSV | 計算警示、資料品質摘要、送審時就緒報告雜湊 |
-| `review-records.json` | 正規化 JSON | 送審週期、審查／查驗發現、外部查驗紀錄與發布狀態（產生當下的流程紀錄，不是計算輸入） |
+| `review-records.json` | 正規化 JSON | 送審週期、審查／查驗發現、外部查驗紀錄（含抽樣項目 `samples`）、發布狀態，以及 PCR、分配池、計算版本與抽樣項目的佐證 `supportingEvidence`（產生當下的流程紀錄，不是計算輸入） |
 | `audit.json`／`audit.sha256` | 正規化 JSON | 截止點以前、與本計算相關的租戶稽核事件 |
 | `inventory-workbook.xlsx` | OOXML | 上述表格的工作簿版本（同一份資料列） |
 | `report.md` | Markdown | 人可讀摘要；明確聲明不代表任何認證 |

@@ -30,15 +30,17 @@
 | `RDY-DATA-QUALITY` | Blocking | 未標示資料品質。 |
 | `RDY-FACTOR-STATUS` / `-VALIDITY` / `-UNIT` | Blocking | 係數未發布／未審查／缺適用性、不在有效期、單位與係數分母不符。 |
 | `RDY-ALLOCATION-RANGE` / `-REASON` | Blocking | 分配比例不在 (0,1]、比例小於 1 卻無分配依據。 |
+| `RDY-ALLOCATION-POOL-SUPERSEDED` / `-POOL-MISMATCH` | Blocking | 引用的分配池版本已被取代、活動的分配比例與分配池不一致。 |
 | `RDY-ESTIMATE-REASON` | Blocking | 估算資料未填理由。 |
 | `RDY-ESTIMATE-RATIO` | RequiredExplanation | 估算活動占比超過 `MaxEstimatedActivityRatio`。 |
 | `RDY-EVIDENCE-MISSING` / `-INTEGRITY` | Blocking | 無佐證，或沒有「掃描 Clean 且 SHA-256 與活動記錄相符」的佐證檔。 |
+| `RDY-EVIDENCE-COVERAGE` | Warning | 佐證涵蓋期間與盤查期間不重疊。 |
 | `RDY-EXCLUSIONS-BLANK` / `-ASSUMPTIONS-BLANK` | Recommendation | 未記錄排除項目或假設。 |
 
 ## 設定與限制
 
 - `MaxDataAgeMonths`（預設 36）與 `MaxEstimatedActivityRatio`（預設 0.30）是工程暫定值，尚無領域核准，見 DEC-008；不可視為 PCR 或查驗要求。
-- 尚無分配池與共同產品模型（#24）、結構化資料品質評分（#23），因此未涵蓋「分配池總和」等檢查；這些規則待對應模型存在後再加入。
+- 分配池（#24）只檢查活動引用的版本與比例；池內比例總和在建立與核准分配池時驗證。結構化品質評分（#23）為選填，不影響能否提交。
 - 稽核事件 `inventory.submitted` 的 metadata 記錄 `readinessReportSha256`、`readinessAsOf`、`readinessFindingCounts` 與使用者確認內容。
-  驗證封存包匯出（#30）尚未實作，因此報告尚未納入匯出檔。
+  報告雜湊也列入驗證封存包的 `validation-report.csv`（#30），見[查驗封存包](../architecture/verification-archive.md)。
 - 核准（Review）仍使用原有的最新計算與 PCR 重新驗證；本驗證器目前只守住提交。
