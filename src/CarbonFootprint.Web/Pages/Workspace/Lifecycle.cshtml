@@ -88,18 +88,21 @@
                             {
                                 <p class="alert alert-secondary">目前為唯讀：需要編輯權限，且盤查須為草稿或退回補正狀態。</p>
                             }
-                            <form method="get" asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-fragment="factor-query-@stageSection.Slug" class="mb-3" role="search">
-                                <input type="hidden" name="projectVersionId" value="@Model.ProjectVersionId" />
-                                @if (Model.EditingActivity is not null)
-                                {
-                                    <input type="hidden" name="activityId" value="@Model.EditingActivity.Id" />
-                                }
-                                <label class="form-label" for="factor-query-@stageSection.Slug">查詢已發布排放係數</label>
-                                <div class="input-group">
-                                    <input class="form-control" id="factor-query-@stageSection.Slug" name="factorQuery" value="@Model.FactorQuery" type="search" maxlength="100" placeholder="輸入名稱、單位、來源或版本" />
-                                    <button class="btn btn-outline-primary" type="submit">查詢</button>
-                                </div>
-                            </form>
+                            @if (searchingFactors || Model.SelectableFactorTotal > CarbonFootprint.Web.Services.WorkspaceQueries.MaxSelectableFactors)
+                            {
+                                <form method="get" asp-page="/Workspace" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-fragment="factor-query-@stageSection.Slug" class="mb-3" role="search">
+                                    <input type="hidden" name="projectVersionId" value="@Model.ProjectVersionId" />
+                                    @if (Model.EditingActivity is not null)
+                                    {
+                                        <input type="hidden" name="activityId" value="@Model.EditingActivity.Id" />
+                                    }
+                                    <label class="form-label" for="factor-query-@stageSection.Slug">查詢已發布排放係數</label>
+                                    <div class="input-group">
+                                        <input class="form-control" id="factor-query-@stageSection.Slug" name="factorQuery" value="@Model.FactorQuery" type="search" maxlength="100" placeholder="輸入名稱、單位、來源或版本" />
+                                        <button class="btn btn-outline-primary" type="submit">查詢</button>
+                                    </div>
+                                </form>
+                            }
                             <form method="post" asp-page-handler="AddActivity" asp-route-section="lifecycle" asp-route-stage="@stageSection.Slug" asp-route-projectVersionId="@Model.ProjectVersionId" asp-route-factorQuery="@Model.FactorQuery" id="activity-editor" data-emission-form preserve-input-for="AddActivity-@stageSection.Slug" preserve-input-editing="@(Model.EditingActivity is not null)">
                                 <fieldset disabled="@(!Model.CanEditInventory)">
                                 @if (Model.EditingActivity is not null)
