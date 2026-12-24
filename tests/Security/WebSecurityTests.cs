@@ -140,6 +140,32 @@ public sealed class WebSecurityTests : IClassFixture<WebSecurityTests.Factory>
     }
 
     [Fact]
+    public async Task EmptyErrorResponses_AreReadableInBrowsersAndBareForOtherClients()
+    {
+        using var browser = new HttpRequestMessage(HttpMethod.Get, "/no-such-page");
+        browser.Headers.Accept.ParseAdd("text/html");
+        browser.Headers.Add("X-Correlation-ID", "<script>");
+        var page = await _client.SendAsync(browser);
+        var html = await page.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, page.StatusCode);
+        Assert.Contains("找不到這個頁面", html);
+        Assert.DoesNotContain("<script>", html);
+        Assert.True(page.Headers.Contains("Content-Security-Policy"));
+        var bare = await _client.GetAsync("/no-such-page");
+        Assert.Equal((HttpStatusCode.NotFound, string.Empty), (bare.StatusCode, await bare.Content.ReadAsStringAsync()));
+    }
+
+    [Fact]
+    public async Task ErrorPage_IsLocalizedAndGivesNoDevelopmentAdvice()
+    {
+        var html = System.Net.WebUtility.HtmlDecode(await _client.GetStringAsync("/Error"));
+
+        Assert.Contains("系統發生錯誤", html);
+        Assert.DoesNotContain("Development", html);
+    }
+
+    [Fact]
     public async Task AuthenticationRateLimits_AreIndependent()
     {
         Assert.Equal("login", AuthenticationRateLimits.GetRule("/Identity/Account/Login").Name);
@@ -173,7 +199,11 @@ public sealed class WebSecurityTests : IClassFixture<WebSecurityTests.Factory>
 
         using var limitedRequest = new HttpRequestMessage(HttpMethod.Post, "/Identity/Account/Login");
         limitedRequest.Content = new FormUrlEncodedContent([]);
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.SendAsync(limitedRequest)).StatusCode);
+        limitedRequest.Headers.Accept.ParseAdd("text/html");
+        var limited = await client.SendAsync(limitedRequest);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.InRange(limited.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromSeconds(1), loginRule.Window);
+        Assert.Contains("操作太頻繁", await limited.Content.ReadAsStringAsync());
 
         using var independentRequest = new HttpRequestMessage(HttpMethod.Post, "/Identity/Account/Register")
         {
