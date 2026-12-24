@@ -23,6 +23,7 @@ using Xunit.Abstractions;
 namespace CarbonFootprint.Integration.Tests;
 
 /// <summary>#49: with 120 projects, 10,000 activities and 10,000 factors the workspace reads only what the section renders.</summary>
+[Collection(GlobalFactorCatalogueTests.Catalogue)]
 public sealed class WorkspaceQueryScopeTests(ITestOutputHelper output)
 {
     private const int ProjectCount = 120;
