@@ -410,13 +410,23 @@ app.Use(async (context, next) =>
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRateLimiter();
-// Admission runs before any multipart body is read so excess uploads never reach model-binding temp storage.
+app.UseRouting();
+app.Use((context, next) => WorkspaceQueryTelemetry.MeasureAsync(context, next, app.Logger));
+app.UseAuthentication();
+// Every multipart form belongs to a signed-in page. Anonymous requests are challenged and excess uploads refused
+// before the body is read, so neither reaches model-binding temp storage.
 app.Use(async (context, next) =>
 {
     if (!HttpMethods.IsPost(context.Request.Method) || !context.Request.HasFormContentType
         || !context.Request.ContentType!.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase))
     {
         await next(context);
+        return;
+    }
+
+    if (context.User.Identity?.IsAuthenticated != true)
+    {
+        await context.ChallengeAsync();
         return;
     }
 
@@ -438,9 +448,6 @@ app.Use(async (context, next) =>
     context.RequestAborted = deadline.Token;
     await next(context);
 });
-app.UseRouting();
-app.Use((context, next) => WorkspaceQueryTelemetry.MeasureAsync(context, next, app.Logger));
-app.UseAuthentication();
 app.Use(async (context, next) =>
 {
     if ((context.Request.Path.Equals("/Identity/Account/LoginWith2fa")

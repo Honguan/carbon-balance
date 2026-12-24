@@ -11,6 +11,10 @@ using Microsoft.Extensions.Options;
 
 namespace CarbonFootprint.Infrastructure.Identity;
 
+/// <summary>
+/// Sends account mail (confirmation, password reset, account notices) through the server's <see cref="MailOptions"/> only,
+/// and organization mail (invitations, test messages) through the current organization's SMTP settings when it has any.
+/// </summary>
 public sealed class SmtpEmailSender : IEmailSender<ApplicationUser>
 {
     private readonly MailOptions _options;
@@ -37,22 +41,27 @@ public sealed class SmtpEmailSender : IEmailSender<ApplicationUser>
     }
 
     public Task SendConfirmationLinkAsync(ApplicationUser user, string email, string confirmationLink) =>
-        SendAsync(email, "確認產品碳足跡系統帳號", $"請開啟下列連結確認帳號：<a href=\"{HtmlEncoder.Default.Encode(confirmationLink)}\">確認帳號</a>");
+        SendAccountAsync(email, "確認產品碳足跡系統帳號", $"請開啟下列連結確認帳號：<a href=\"{HtmlEncoder.Default.Encode(confirmationLink)}\">確認帳號</a>");
 
     public Task SendPasswordResetLinkAsync(ApplicationUser user, string email, string resetLink) =>
-        SendAsync(email, "重設產品碳足跡系統密碼", $"請開啟下列連結重設密碼：<a href=\"{HtmlEncoder.Default.Encode(resetLink)}\">重設密碼</a>");
+        SendAccountAsync(email, "重設產品碳足跡系統密碼", $"請開啟下列連結重設密碼：<a href=\"{HtmlEncoder.Default.Encode(resetLink)}\">重設密碼</a>");
 
     public Task SendPasswordResetCodeAsync(ApplicationUser user, string email, string resetCode) =>
-        SendAsync(email, "產品碳足跡系統密碼重設碼", $"密碼重設碼：<strong>{HtmlEncoder.Default.Encode(resetCode)}</strong>");
+        SendAccountAsync(email, "產品碳足跡系統密碼重設碼", $"密碼重設碼：<strong>{HtmlEncoder.Default.Encode(resetCode)}</strong>");
+
+    /// <summary>Tells the owner of an existing account that someone tried to register its address again.</summary>
+    public Task SendAccountExistsAsync(string email, string loginLink) =>
+        SendAccountAsync(email, "產品碳足跡系統帳號已存在",
+            $"此 Email 已有帳號，不需要重新註冊。請<a href=\"{HtmlEncoder.Default.Encode(loginLink)}\">登入系統</a>；忘記密碼時可在登入頁重設。若不是您本人操作，可忽略此信。");
 
     public Task SendOrganizationInvitationAsync(string email, string invitationLink, CancellationToken cancellationToken = default) =>
-        SendAsync(
+        SendOrganizationAsync(
             email,
             "產品碳足跡系統組織邀請",
             $"請在七日內使用受邀 Email 登入並接受邀請：<a href=\"{HtmlEncoder.Default.Encode(invitationLink)}\">接受邀請</a>", cancellationToken);
 
     public Task SendTestMessageAsync(string recipient, CancellationToken cancellationToken = default) =>
-        SendAsync(recipient, "碳足跡系統 SMTP 測試信", "此信件確認目前組織 SMTP 設定可正常寄送郵件。", cancellationToken);
+        SendOrganizationAsync(recipient, "碳足跡系統 SMTP 測試信", "此信件確認目前組織 SMTP 設定可正常寄送郵件。", cancellationToken);
 
     public async Task ValidateSettingsAsync(string host, int port, bool enableSsl, CancellationToken cancellationToken)
     {
@@ -72,7 +81,14 @@ public sealed class SmtpEmailSender : IEmailSender<ApplicationUser>
         }
     }
 
-    private async Task SendAsync(string recipient, string subject, string htmlBody, CancellationToken cancellationToken = default)
+    private Task SendAccountAsync(string recipient, string subject, string htmlBody) =>
+        SendAsync(recipient, subject, htmlBody, _ => Task.FromResult(ServerSettings()), CancellationToken.None);
+
+    private Task SendOrganizationAsync(string recipient, string subject, string htmlBody, CancellationToken cancellationToken) =>
+        SendAsync(recipient, subject, htmlBody, ResolveOrganizationSettingsAsync, cancellationToken);
+
+    private async Task SendAsync(string recipient, string subject, string htmlBody,
+        Func<CancellationToken, Task<ResolvedMailSettings>> resolveSettings, CancellationToken cancellationToken)
     {
         using var request = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken, _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None);
@@ -81,7 +97,7 @@ public sealed class SmtpEmailSender : IEmailSender<ApplicationUser>
         var token = deadline.Token;
         try
         {
-            var settings = await ResolveSettingsAsync(token);
+            var settings = await resolveSettings(token);
             var destination = await _egressPolicy.ValidateAsync(settings.Host, settings.Port, settings.EnableSsl, token);
             using var message = new MimeMessage();
             message.From.Add(new MailboxAddress(settings.FromName, settings.FromAddress));
@@ -141,21 +157,23 @@ public sealed class SmtpEmailSender : IEmailSender<ApplicationUser>
         throw new IOException("SMTP 連線失敗。");
     }
 
-    private async Task<ResolvedMailSettings> ResolveSettingsAsync(CancellationToken cancellationToken)
+    private ResolvedMailSettings ServerSettings() => new(
+        _options.Host,
+        _options.Port,
+        _options.EnableSsl,
+        _options.Username,
+        _options.Password,
+        _options.FromAddress,
+        _options.FromName);
+
+    private async Task<ResolvedMailSettings> ResolveOrganizationSettingsAsync(CancellationToken cancellationToken)
     {
         var settings = _organizationScope.OrganizationId.HasValue
             ? await _dbContext.OrganizationMailSettings.AsNoTracking().SingleOrDefaultAsync(cancellationToken)
             : null;
         if (settings is null)
         {
-            return new ResolvedMailSettings(
-                _options.Host,
-                _options.Port,
-                _options.EnableSsl,
-                _options.Username,
-                _options.Password,
-                _options.FromAddress,
-                _options.FromName);
+            return ServerSettings();
         }
 
         var password = string.IsNullOrWhiteSpace(settings.EncryptedPassword)
