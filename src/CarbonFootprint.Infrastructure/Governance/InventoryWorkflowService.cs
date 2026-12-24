@@ -182,18 +182,23 @@ public sealed partial class InventoryWorkflowService(
     public async Task<OperationResult> ConcludeVerificationAsync(
         OperationContext context, Guid projectVersionId, VerificationConclusion conclusion, uint rowVersion, CancellationToken cancellationToken)
     {
-        if (conclusion.Decision is not InventoryWorkflowStatus.Verified and not InventoryWorkflowStatus.Rejected) return OperationResult.BadRequest;
-        var (failure, project, transition) = await BeginAsync(context, projectVersionId, conclusion.Decision, rowVersion, "ConcludeVerification", cancellationToken);
+        if (conclusion.Decision is not InventoryWorkflowStatus.Verified and not InventoryWorkflowStatus.Rejected
+            and not InventoryWorkflowStatus.ChangesRequested) return OperationResult.BadRequest;
+        var returning = conclusion.Decision == InventoryWorkflowStatus.ChangesRequested;
+        var (failure, project, transition) = await BeginAsync(context, projectVersionId, conclusion.Decision, rowVersion, "ConcludeVerification",
+            cancellationToken, OrganizationPermission.VerifyInventory);
         if (failure is not null) return failure;
         var verification = await CurrentVerificationAsync(project!.Id, cancellationToken);
         if (verification is null || verification.VerifierUserId != context.ActorId)
             return OperationResult.Invalid("verification", "只有被指派的查驗人員可以作成查驗結論。");
-        if (string.IsNullOrWhiteSpace(conclusion.SamplingPlan)
-            || string.IsNullOrWhiteSpace(conclusion.ChecklistSummary) || string.IsNullOrWhiteSpace(conclusion.Statement))
+        if (returning && (string.IsNullOrWhiteSpace(conclusion.Statement) || conclusion.Statement.Trim().Length > 2000))
+            return OperationResult.Invalid("verification", "退回補正時必須說明原因，最多 2000 個字元。");
+        if (!returning && (string.IsNullOrWhiteSpace(conclusion.SamplingPlan)
+            || string.IsNullOrWhiteSpace(conclusion.ChecklistSummary) || string.IsNullOrWhiteSpace(conclusion.Statement)))
             return OperationResult.Invalid("verification", "抽樣計畫、查核清單與查驗結論聲明皆為必填。");
         var sampleIds = await db.InventoryVerificationSamples.Where(item => item.VerificationId == verification.Id && item.RemovedAt == null)
             .Select(item => item.Id).ToArrayAsync(cancellationToken);
-        if (sampleIds.Length == 0) return OperationResult.Invalid("verification", "作成查驗結論前必須至少記錄一筆抽樣項目。");
+        if (!returning && sampleIds.Length == 0) return OperationResult.Invalid("verification", "作成查驗結論前必須至少記錄一筆抽樣項目。");
 
         string? statementSha256 = null;
         if (conclusion.Decision == InventoryWorkflowStatus.Verified)
@@ -209,9 +214,15 @@ public sealed partial class InventoryWorkflowService(
 
         var now = DateTimeOffset.UtcNow;
         project.WorkflowStatus = conclusion.Decision.ToString();
-        verification.SamplingPlan = conclusion.SamplingPlan.Trim();
-        verification.ChecklistSummary = conclusion.ChecklistSummary.Trim();
-        verification.ConclusionStatement = conclusion.Statement.Trim();
+        verification.SamplingPlan = conclusion.SamplingPlan?.Trim() ?? string.Empty;
+        verification.ChecklistSummary = conclusion.ChecklistSummary?.Trim() ?? string.Empty;
+        verification.ConclusionStatement = conclusion.Statement!.Trim();
+        if (returning)
+        {
+            project.ReviewComment = verification.ConclusionStatement;
+            project.ReviewedAt = now;
+            project.ReviewedBy = context.ActorId;
+        }
         verification.Conclusion = conclusion.Decision.ToString();
         verification.StatementSha256 = statementSha256;
         verification.ConcludedAt = now;
@@ -222,7 +233,12 @@ public sealed partial class InventoryWorkflowService(
             reason: verification.ConclusionStatement,
             metadata: new Dictionary<string, object?> { ["verificationId"] = verification.Id, ["statementSha256"] = statementSha256 });
         return await SaveAsync(context, "ConcludeVerification", project.Id,
-            OperationResult.Success(conclusion.Decision == InventoryWorkflowStatus.Verified ? "查驗通過。" : "查驗未通過；請建立新盤查版本修正。"), cancellationToken);
+            OperationResult.Success(conclusion.Decision switch
+            {
+                InventoryWorkflowStatus.Verified => "查驗通過。",
+                InventoryWorkflowStatus.ChangesRequested => "已退回補正；補正後須重新送審、核准，再申請查驗。",
+                _ => "查驗未通過；請建立新盤查版本修正。"
+            }), cancellationToken);
     }
 
     public async Task<OperationResult> PublishAsync(
@@ -297,17 +313,18 @@ public sealed partial class InventoryWorkflowService(
     }
 
     /// <summary>Looks the transition up in the central table and checks permission, MFA, freshness and independence.</summary>
+    /// <param name="permission">Selects the transition when two roles can reach the same state.</param>
     private async Task<(OperationResult? Failure, InventoryProjectVersionRecord? Project, InventoryTransition? Transition)> BeginAsync(
         OperationContext context, Guid projectVersionId, InventoryWorkflowStatus target, uint rowVersion, string operation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, OrganizationPermission? permission = null)
     {
-        var requirement = InventoryWorkflow.Transitions.First(item => item.To == target);
+        var requirement = InventoryWorkflow.Transitions.First(item => item.To == target && (permission is null || item.Permission == permission));
         if (!await authorizer.IsAllowedAsync(context, requirement.Permission, requirement.RequiresMfa)) return (OperationResult.Forbidden, null, null);
         var project = await db.InventoryProjectVersions.SingleOrDefaultAsync(item => item.Id == projectVersionId, cancellationToken);
         if (project is null) return (OperationResult.NotFound, null, null);
         if (rowVersion != project.RowVersion) return (await StaleAsync(context, operation, project.Id, cancellationToken), null, null);
         var current = Enum.Parse<InventoryWorkflowStatus>(project.WorkflowStatus);
-        if (InventoryWorkflow.Find(current, target) is not { } transition)
+        if (InventoryWorkflow.Find(current, target) is not { } transition || transition.Permission != requirement.Permission)
             return (OperationResult.Invalid("review", $"盤查狀態不可由 {current} 轉為 {target}。"), null, null);
         if (transition.RequiresIndependence && !await IsIndependentAsync(context.ActorId, project.Id, cancellationToken))
             return (OperationResult.Invalid("review", NotIndependent), null, null);

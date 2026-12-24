@@ -62,7 +62,7 @@
             <form method="post" asp-page-handler="Decide" asp-route-projectVersionId="@Model.ProjectVersionId" id="review-decision">
                 <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
                 <label class="form-label" for="review-comment">審查意見（要求補正時必填）</label>
-                <textarea class="form-control" id="review-comment" name="reviewComment" maxlength="4000"></textarea>
+                <textarea class="form-control" id="review-comment" name="reviewComment" maxlength="2000"></textarea>
                 <button class="btn btn-success mt-2" name="decision" value="Approved" type="submit">核准</button>
                 <button class="btn btn-outline-warning mt-2" name="decision" value="ChangesRequested" type="submit">要求補正</button>
             </form>
@@ -72,18 +72,18 @@
             <form method="post" asp-page-handler="RequestVerification" asp-route-projectVersionId="@Model.ProjectVersionId" id="request-verification">
                 <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
                 <label class="form-label" for="verification-organization">查驗機構</label>
-                <input class="form-control" id="verification-organization" name="verificationOrganization" maxlength="300" required />
+                <input class="form-control" id="verification-organization" name="verificationOrganization" value="@Model.Verification?.VerificationOrganization" maxlength="300" required />
                 <label class="form-label" for="verifier-qualification">查驗人員資格</label>
-                <input class="form-control" id="verifier-qualification" name="verifierQualification" maxlength="500" required />
+                <input class="form-control" id="verifier-qualification" name="verifierQualification" value="@Model.Verification?.VerifierQualification" maxlength="500" required />
                 <label class="form-label" for="engagement-reference">委任編號</label>
-                <input class="form-control" id="engagement-reference" name="engagementReference" maxlength="200" required />
+                <input class="form-control" id="engagement-reference" name="engagementReference" value="@Model.Verification?.EngagementReference" maxlength="200" required />
                 <label class="form-label" for="verification-scope">查驗範圍</label>
-                <textarea class="form-control" id="verification-scope" name="scope" maxlength="4000" required></textarea>
+                <textarea class="form-control" id="verification-scope" name="scope" maxlength="4000" required>@Model.Verification?.Scope</textarea>
                 <label class="form-label" for="verifier-user">查驗人員</label>
                 <select class="form-select" id="verifier-user" name="verifierUserId" required>
                     @foreach (var verifier in Model.Verifiers)
                     {
-                        <option value="@verifier.UserId">@verifier.Email</option>
+                        <option value="@verifier.UserId" selected="@(verifier.UserId == Model.Verification?.VerifierUserId)">@verifier.Email</option>
                     }
                 </select>
                 @if (Model.Verifiers.Count == 0)
@@ -115,6 +115,16 @@
                 <button class="btn btn-success mt-2" name="decision" value="Verified" type="submit">查驗通過</button>
                 <button class="btn btn-outline-danger mt-2" name="decision" value="Rejected" type="submit">查驗未通過</button>
             </form>
+            <details class="form-section mt-3" id="return-verification">
+                <summary>退回補正</summary>
+                <form method="post" asp-page-handler="Conclude" asp-route-projectVersionId="@Model.ProjectVersionId">
+                    <input type="hidden" name="rowVersion" value="@Model.Project.RowVersion" />
+                    <p class="workspace-help">適用於可在同一版本修正的問題。本次查驗會結案並保留紀錄；補正後須重新送審、核准，再申請查驗。</p>
+                    <label class="form-label" for="return-reason">退回原因</label>
+                    <textarea class="form-control" id="return-reason" name="statement" maxlength="2000" required></textarea>
+                    <button class="btn btn-outline-warning mt-2" name="decision" value="ChangesRequested" type="submit">退回補正</button>
+                </form>
+            </details>
         }
         else if (status == InventoryWorkflowStatus.Verified && Model.CanManage)
         {
@@ -282,6 +292,7 @@
 
 @if (Model.Verification is { } verification)
 {
+    var samples = Model.Samples.Where(item => item.VerificationId == verification.Id).ToArray();
     <section class="card mb-3" aria-labelledby="verification-heading">
         <div class="card-body">
             <h2 class="h5" id="verification-heading">外部查驗</h2>
@@ -298,14 +309,14 @@
             </dl>
             <a asp-page="/Evidence" asp-route-targetType="@EvidenceTargetTypes.Verification" asp-route-targetId="@verification.Id">查驗文件</a>
 
-            <h3 class="h6 mt-3" id="samples-heading">抽樣項目（@Model.Samples.Count）</h3>
-            @if (Model.Samples.Count > 0)
+            <h3 class="h6 mt-3" id="samples-heading">抽樣項目（@samples.Length）</h3>
+            @if (samples.Length > 0)
             {
                 <div class="table-responsive">
                     <table class="table" id="verification-samples" aria-labelledby="samples-heading">
                         <thead><tr><th scope="col">對象</th><th scope="col">抽樣理由</th><th scope="col">查驗程序</th><th scope="col">結果</th><th scope="col">操作</th></tr></thead>
                         <tbody>
-                            @foreach (var sample in Model.Samples)
+                            @foreach (var sample in samples)
                             {
                                 <tr>
                                     <td>@Target(sample.TargetType)<br />@(Model.Activities.FirstOrDefault(item => item.Id == sample.TargetId).Name ?? sample.TargetId.ToString())</td>
@@ -354,6 +365,24 @@
                     <textarea class="form-control" id="sample-result" name="result" maxlength="4000" required></textarea>
                     <button class="btn btn-outline-primary mt-2" type="submit">記錄抽樣項目</button>
                 </form>
+            }
+            @if (Model.EarlierVerifications.Count > 0)
+            {
+                <h3 class="h6 mt-3" id="earlier-verifications">先前的查驗（@Model.EarlierVerifications.Count）</h3>
+                @foreach (var earlier in Model.EarlierVerifications)
+                {
+                    <details class="form-section" data-earlier-verification="@earlier.Id">
+                        <summary>@earlier.ConcludedAt?.ToString("yyyy-MM-dd")　@InventoryDisplayNames.WorkflowStatus(Enum.Parse<InventoryWorkflowStatus>(earlier.Conclusion!))（@Name(earlier.VerifierUserId)）</summary>
+                        <p>原因：@earlier.ConclusionStatement</p>
+                        <p>查驗機構：@earlier.VerificationOrganization；委任編號：@earlier.EngagementReference　<a asp-page="/Evidence" asp-route-targetType="@EvidenceTargetTypes.Verification" asp-route-targetId="@earlier.Id">查驗文件</a></p>
+                        <ul>
+                            @foreach (var sample in Model.Samples.Where(item => item.VerificationId == earlier.Id))
+                            {
+                                <li>@Target(sample.TargetType)：@sample.Reason／@sample.Procedure／@sample.Result　<a asp-page="/Evidence" asp-route-targetType="@EvidenceTargetTypes.VerificationSample" asp-route-targetId="@sample.Id">佐證</a></li>
+                            }
+                        </ul>
+                    </details>
+                }
             }
         </div>
     </section>

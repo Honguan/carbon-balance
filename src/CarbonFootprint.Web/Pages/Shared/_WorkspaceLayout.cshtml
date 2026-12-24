@@ -82,8 +82,8 @@ else
     </nav>
     @if (!string.IsNullOrWhiteSpace(selectedInventory?.ReviewComment))
     {
-        <aside class="alert alert-warning" aria-label="盤查審查意見">
-            <strong>審查意見</strong> <time>@selectedInventory.ReviewedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</time>
+        <aside class="alert alert-warning" aria-label="盤查審查與查驗意見">
+            <strong>審查與查驗意見</strong> <time>@selectedInventory.ReviewedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</time>
             <p class="mb-0 review-comment">@selectedInventory.ReviewComment</p>
         </aside>
     }

@@ -350,6 +350,76 @@ public sealed class InventoryWorkflowServiceTests
     }
 
     [Fact]
+    public async Task Verification_CanReturnForCorrection_KeepingItsRecord_AndANewVerificationFollowsReview()
+    {
+        var (organizationId, projectId, reviewer) = await SeedAsync();
+        var editor = await AddUserAsync(organizationId, OrganizationRole.Contributor);
+        var manager = await AddUserAsync(organizationId, OrganizationRole.Owner);
+        var verifier = await AddUserAsync(organizationId, OrganizationRole.Verifier);
+        async Task<OperationResult> As(OrganizationRole role, Func<InventoryWorkflowService, uint, Task<OperationResult>> action)
+        {
+            await using var db = Db(organizationId);
+            return await action(new InventoryWorkflowService(db, new RoleAuthorizer(role, true), new Scope(organizationId), new StubReadiness()), Version(organizationId, projectId));
+        }
+        async Task<IReadOnlyList<NotificationRow>> For(Guid user)
+        {
+            await using var db = Db(organizationId);
+            return await NotificationQuery.ListAsync(db, user, default);
+        }
+        Task<OperationResult> Conclude(InventoryWorkflowStatus decision, string? statement) => As(OrganizationRole.Verifier, (service, version) =>
+            service.ConcludeVerificationAsync(Context(verifier), projectId, new(decision, decision == InventoryWorkflowStatus.ChangesRequested ? null : "plan",
+                decision == InventoryWorkflowStatus.ChangesRequested ? null : "checked", statement), version, default));
+        async Task ReachVerificationAsync()
+        {
+            Assert.True((await As(OrganizationRole.Contributor, (service, version) => service.SubmitAsync(Context(editor), projectId, version, [], default))).Succeeded);
+            Assert.Equal(OperationStatus.Invalid, (await Conclude(InventoryWorkflowStatus.ChangesRequested, "not in verification")).Status);
+            Assert.True((await As(OrganizationRole.Reviewer, (service, version) => service.ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.Approved, null, version, default))).Succeeded);
+            Assert.True((await As(OrganizationRole.Owner, (service, version) => service.RequestVerificationAsync(Context(manager), projectId,
+                new("Verifier Ltd", "Lead verifier", "ENG-1", "Cradle-to-gate", verifier), version, default))).Succeeded);
+            Assert.True((await As(OrganizationRole.Verifier, (service, version) => service.StartVerificationAsync(Context(verifier), projectId, version, default))).Succeeded);
+        }
+
+        await ReachVerificationAsync();
+        Assert.True((await As(OrganizationRole.Verifier, (service, _) => service.AddFindingAsync(Context(verifier), projectId, Finding(), default))).Succeeded);
+        foreach (var statement in new[] { " ", new string('x', 2001) })
+            Assert.Equal(OperationStatus.Invalid, (await Conclude(InventoryWorkflowStatus.ChangesRequested, statement)).Status);
+        // A reviewer cannot end a verification, although reviewers may return a version under review.
+        Assert.Equal(OperationStatus.Invalid, (await As(OrganizationRole.Reviewer, (service, version) =>
+            service.ReviewAsync(Context(reviewer), projectId, InventoryWorkflowStatus.ChangesRequested, "stop", version, default))).Status);
+        Assert.Equal(OperationStatus.Forbidden, (await As(OrganizationRole.Reviewer, (service, version) =>
+            service.ConcludeVerificationAsync(Context(verifier), projectId, new(InventoryWorkflowStatus.ChangesRequested, null, null, "stop"), version, default))).Status);
+        Assert.True((await Conclude(InventoryWorkflowStatus.ChangesRequested, "Transport distance is wrong")).Succeeded);
+
+        var notice = Assert.Single(await For(editor));
+        Assert.Equal((NotificationKind.InventoryReturned, "Transport distance is wrong"), (notice.Kind, notice.Detail));
+        Assert.Empty(await For(verifier));
+        var finding = await FindingAsync(organizationId);
+        Assert.True((await As(OrganizationRole.Contributor, (service, _) => service.RespondToFindingAsync(Context(editor), finding.Id, "fixed", finding.RowVersion, default))).Succeeded);
+
+        await ReachVerificationAsync();
+        Assert.Empty(await For(editor));
+        await As(OrganizationRole.Verifier, (service, _) => service.AddSampleAsync(Context(verifier), projectId, new("InventoryProjectVersion", null, "reason", "procedure", "ok"), default));
+        Assert.Contains("查驗發現", (await Conclude(InventoryWorkflowStatus.Verified, "assured")).Message ?? string.Empty);
+        finding = await FindingAsync(organizationId);
+        Assert.True((await As(OrganizationRole.Verifier, (service, _) => service.CloseFindingAsync(Context(verifier), finding.Id, false, "ok", finding.RowVersion, default))).Succeeded);
+        await using (var db = Db(organizationId))
+        {
+            var current = (await db.InventoryVerifications.SingleAsync(item => item.ConcludedAt == null)).Id;
+            InventoryServices.AddEvidence(db, organizationId, current, new string('b', 64), "statement.pdf", "Verification", category: "VerificationStatement");
+            await db.SaveChangesAsync();
+        }
+        Assert.True((await Conclude(InventoryWorkflowStatus.Verified, "assured")).Succeeded);
+
+        Assert.Equal([NotificationKind.VerificationPassed], (await For(manager)).Select(item => item.Kind));
+        await using var verify = Db(organizationId);
+        var records = await verify.InventoryVerifications.AsNoTracking().OrderBy(item => item.RequestedAt).ToArrayAsync();
+        Assert.Equal(["ChangesRequested", "Verified"], records.Select(item => item.Conclusion!));
+        Assert.Equal("Transport distance is wrong", records[0].ConclusionStatement);
+        Assert.Equal(["Approved", "Approved"], await verify.InventoryReviewCycles.OrderBy(item => item.CycleNumber).Select(item => item.Outcome!).ToArrayAsync());
+        Assert.True(await verify.AuditEvents.AnyAsync(item => item.Action == "inventory.verification.returned" && item.ActorId == verifier));
+    }
+
+    [Fact]
     public async Task Notifications_FollowTheWorkflow_ReachOnlyTheirRecipient_AndDisappearWhenHandled()
     {
         var (organizationId, projectId, reviewer) = await SeedAsync();

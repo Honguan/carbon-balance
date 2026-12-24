@@ -58,6 +58,7 @@ public static class InventoryWorkflow
         new(InventoryWorkflowStatus.VerificationRequested, InventoryWorkflowStatus.UnderVerification, "inventory.verification.started", Verify, true, true),
         new(InventoryWorkflowStatus.UnderVerification, InventoryWorkflowStatus.Verified, "inventory.verification.verified", Verify, true, true),
         new(InventoryWorkflowStatus.UnderVerification, InventoryWorkflowStatus.Rejected, "inventory.verification.rejected", Verify, true, true),
+        new(InventoryWorkflowStatus.UnderVerification, InventoryWorkflowStatus.ChangesRequested, "inventory.verification.returned", Verify, true, true),
         new(InventoryWorkflowStatus.Verified, InventoryWorkflowStatus.Published, "inventory.publication.published", Manage, true, false),
         new(InventoryWorkflowStatus.Published, InventoryWorkflowStatus.Superseded, "inventory.publication.superseded", Manage, true, false),
         new(InventoryWorkflowStatus.Published, InventoryWorkflowStatus.Expired, "inventory.publication.expired", Manage, false, false),
