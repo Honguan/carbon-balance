@@ -47,6 +47,22 @@ SMTP 預設拒絕所有內部／metadata 目的地。每次寄送解析並驗證
 
 Development 的 `Mail:DevelopmentMailpit` 預設只放行 `localhost:1025` 至 `127.0.0.1/32`／`::1/128`。Compose 明確設定 `mailpit:1025` 與 Docker 私有 CIDR；CIDR 只對 `mailpit` 端點生效，其他內部主機仍被拒絕。自訂 Docker subnet 時調整該端點的 `AddressRanges`，不得把 Development 帶入正式環境。
 
+## 標示過期盤查版本（選用）
+
+`--expire-inventories` 將所有組織中已超過有效期限的「已發布」盤查版本標示為過期。Web 與部署流程不會自動執行；是否排程及頻率由維運者決定，以主機 cron 或平台排程器呼叫即可。migration 完成後執行：
+
+```text
+docker compose -f docker-compose.production.yml run --rm --no-deps web --expire-inventories
+```
+
+本機開發省略 `-f docker-compose.production.yml`。命令使用 Web 的 runtime 資料庫帳號，不發布 port。
+
+- 期限以 UTC 日期判斷，期限當日仍有效，隔日（臺灣時間上午 8 時起）才會標示。
+- 可重複執行，也可同時執行多個；每筆獨立提交。執行期間被他人變更的版本會略過，日誌列出筆數與版本 ID，下次執行會重新判斷。有略過仍回傳 0。
+- 發生實際錯誤（例如資料庫無法連線）回傳非零；已提交的版本保留，排除原因後重跑即可。
+- 稽核寫入各組織的 `app.audit_events`：`action = 'inventory.publication.expired'`、`actor_id` 為空、`metadata_json ->> 'initiator' = 'system'`；同一次執行共用 `expire-inventories-` 開頭的 correlation ID。
+- 此命令不寄送任何通知。管理者仍可在審查頁手動標示。
+
 ## 回滾
 
 應用程式回滾使用前一個已核准的 immutable image digest。資料庫遷移預設只向前修復；若新版本寫入不相容資料，立即停止流量，從部署前備份還原至新的資料庫實例，驗證後切換連線。不得直接在唯一正式資料庫執行破壞性 down migration。

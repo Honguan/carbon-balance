@@ -4,6 +4,7 @@ using CarbonFootprint.Application.Calculations;
 using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Infrastructure;
 using CarbonFootprint.Infrastructure.Evidence;
+using CarbonFootprint.Infrastructure.Governance;
 using CarbonFootprint.Infrastructure.Identity;
 using CarbonFootprint.Infrastructure.Persistence;
 using CarbonFootprint.Web.Security;
@@ -269,6 +270,29 @@ if (args.Contains("--sync-factors", StringComparer.Ordinal))
     catch (Exception exception)
     {
         app.Logger.LogError("Factor synchronization failed ({ErrorCode}); inspect FactorSynchronization audit events and retry --sync-factors. Database migration and web startup are independent.", exception.Data["MoenvErrorCode"] as string ?? exception.GetType().Name);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
+if (args.Contains("--expire-inventories", StringComparer.Ordinal))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    try
+    {
+        var result = await InventoryWorkflowService.ExpireOverdueAsync(
+            scope.ServiceProvider.GetRequiredService<DbContextOptions<CarbonFootprintDbContext>>(),
+            $"expire-inventories-{Guid.NewGuid():N}",
+            CancellationToken.None);
+        app.Logger.LogInformation(
+            "Inventory expiry completed: {ExpiredCount} expired, {SkippedCount} skipped after a concurrent change (version ids: [{SkippedVersionIds}]).",
+            result.ExpiredCount,
+            result.SkippedVersionIds.Count,
+            result.SkippedVersionIds);
+    }
+    catch (Exception exception)
+    {
+        app.Logger.LogError("Inventory expiry failed ({ErrorType}); versions already expired stay committed, retry --expire-inventories.", exception.GetBaseException().GetType().Name);
         Environment.ExitCode = 1;
     }
     return;

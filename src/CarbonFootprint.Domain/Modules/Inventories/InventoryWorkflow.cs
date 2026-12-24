@@ -78,6 +78,9 @@ public static class InventoryWorkflow
         }
     }
 
+    /// <summary>A published version stays valid through its end date; without an end date it never passes validity.</summary>
+    public static bool IsPastValidity(DateOnly? validUntil, DateOnly today) => validUntil < today;
+
     /// <summary>Governed inputs can only change before submission; every later state forces a new inventory version.</summary>
     public static bool AllowsEditing(InventoryWorkflowStatus status) =>
         status is InventoryWorkflowStatus.Draft or InventoryWorkflowStatus.ChangesRequested;
