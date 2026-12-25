@@ -516,7 +516,8 @@ public sealed class PostgreSqlPersistenceTests(ITestOutputHelper output)
         }
         var evidence = InventoryServices.AddEvidence(context, organizationId, activity.Id, new string('b', 64), "=later-evidence.pdf");
         await context.SaveChangesAsync();
-        var reports = new ReportsModel(context, new AllowAuthorization(), new TestOrganizationScope(organizationId))
+        var reports = new ReportsModel(context, new AllowAuthorization(), new TestOrganizationScope(organizationId),
+            InventoryServices.Reports(context, new AllowAuthorization(), new TestOrganizationScope(organizationId)))
         {
             PageContext = new PageContext { HttpContext = new DefaultHttpContext() }
         };

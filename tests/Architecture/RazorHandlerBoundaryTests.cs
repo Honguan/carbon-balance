@@ -66,6 +66,17 @@ public sealed class RazorHandlerBoundaryTests
         Assert.DoesNotContain("OnPost", File.ReadAllText(Path.Combine(pages, "WorkspacePageModel.cs")), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void RazorPageModels_NeverWriteToTheDatabase()
+    {
+        var write = new Regex(@"\bSaveChanges(Async)?\(|\bExecute(Update|Delete|Sql\w*)(Async)?\(|\bnew AuditWriter\(");
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src/CarbonFootprint.Web/Pages"), "*.cs", SearchOption.AllDirectories))
+        {
+            var match = write.Match(File.ReadAllText(file));
+            Assert.False(match.Success, $"{Path.GetFileName(file)} writes to the database directly ({match.Value}); use an application operation.");
+        }
+    }
+
     private static IEnumerable<string> PageModelFiles() =>
         Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src/CarbonFootprint.Web/Pages"), "*.cshtml.cs", SearchOption.AllDirectories);
 

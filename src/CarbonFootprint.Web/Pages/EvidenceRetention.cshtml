@@ -21,6 +21,7 @@
         <h2 class="h5" id="period-heading">保存期限</h2>
         <form method="post" asp-page-handler="Period">
             <fieldset disabled="@(!Model.HasMfa)">
+                <input type="hidden" name="expectedYears" value="@Model.RetentionYears" />
                 <label class="form-label" for="years">年數（留空表示永久保存）</label>
                 <input class="form-control" id="years" name="years" type="number" min="1" max="@EvidenceRetentionService.MaxYears" step="1" value="@Model.RetentionYears" aria-describedby="years-help" />
                 <p class="workspace-help" id="years-help">請依適用法規、PCR 與查驗合約決定，系統不提供建議年數。</p>

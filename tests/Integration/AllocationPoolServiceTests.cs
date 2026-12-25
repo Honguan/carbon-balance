@@ -45,6 +45,9 @@ public sealed class AllocationPoolServiceTests
         var poolId = await PoolIdAsync(fixture, 1);
         var selfApproval = await Pools(fixture).ApproveAsync(As(author), poolId, await RowVersionAsync(fixture, poolId), default);
         Assert.Contains("職責分離", selfApproval.Message);
+        Assert.Equal(OperationStatus.Conflict, (await Pools(fixture).ApproveAsync(As(approver), poolId, await RowVersionAsync(fixture, poolId) + 1, default)).Status);
+        await using (var db = Db(fixture.OrganizationId))
+            Assert.Equal(poolId, (await db.AuditEvents.SingleAsync(item => item.Action == "concurrency.rejected")).ResourceId);
         Assert.True((await Pools(fixture).ApproveAsync(As(approver), poolId, await RowVersionAsync(fixture, poolId), default)).Succeeded);
 
         // The submitted factor is ignored; the activity takes the product's share and records the pool.

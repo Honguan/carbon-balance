@@ -124,6 +124,7 @@ public sealed class CarbonFootprintDbContext : IdentityDbContext<ApplicationUser
         {
             entity.ToTable("organizations");
             entity.HasKey(item => item.Id);
+            entity.Property(item => item.EvidenceRetentionYears).IsConcurrencyToken();
             entity.Property(item => item.Name).HasMaxLength(200);
         });
         builder.Entity<OrganizationMailSettingsRecord>(entity =>

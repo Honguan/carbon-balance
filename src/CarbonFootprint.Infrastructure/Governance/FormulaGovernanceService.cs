@@ -73,7 +73,7 @@ public sealed class FormulaGovernanceService(CarbonFootprintDbContext db, IOpera
         if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.ReviewInventory, requireMfa: true)) return OperationResult.Forbidden;
         var record = await db.ManagedFormulas.SingleOrDefaultAsync(item => item.Id == formulaId, cancellationToken);
         if (record is null) return OperationResult.NotFound;
-        if (record.RowVersion != rowVersion) return OperationResult.Conflict;
+        if (record.RowVersion != rowVersion) return await StaleAsync(context, "ReviewFormula", record, cancellationToken);
         if (record.Status != ManagedFormulaStatus.Draft) return Invalid("只有草稿可以審查。");
         if (context.ActorId is null || record.CreatedBy == context.ActorId) return Invalid("職責分離：建立公式的成員不可審查自己的公式。");
         var text = comment?.Trim() ?? string.Empty;
@@ -94,7 +94,7 @@ public sealed class FormulaGovernanceService(CarbonFootprintDbContext db, IOpera
         record.ReviewedAt = DateTimeOffset.UtcNow;
         record.ReviewComment = text;
         OperationAudit.AppendTracked(db, context, record.OrganizationId, approve ? "formula.published" : "formula.rejected", Resource, record.Id, text);
-        return await SaveAsync(approve ? $"公式「{record.Name}」第 {record.VersionNumber} 版已發布。" : $"公式「{record.Name}」第 {record.VersionNumber} 版已退回。", cancellationToken);
+        return await SaveAsync(context, "ReviewFormula", record, approve ? $"公式「{record.Name}」第 {record.VersionNumber} 版已發布。" : $"公式「{record.Name}」第 {record.VersionNumber} 版已退回。", cancellationToken);
     }
 
     public async Task<OperationResult> WithdrawAsync(OperationContext context, Guid formulaId, uint rowVersion, string? reason, CancellationToken cancellationToken)
@@ -102,12 +102,12 @@ public sealed class FormulaGovernanceService(CarbonFootprintDbContext db, IOpera
         if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.ManageFactors, requireMfa: true)) return OperationResult.Forbidden;
         var record = await db.ManagedFormulas.SingleOrDefaultAsync(item => item.Id == formulaId, cancellationToken);
         if (record is null) return OperationResult.NotFound;
-        if (record.RowVersion != rowVersion) return OperationResult.Conflict;
+        if (record.RowVersion != rowVersion) return await StaleAsync(context, "WithdrawFormula", record, cancellationToken);
         if (record.Status != ManagedFormulaStatus.Published) return Invalid("只有已發布的公式可以撤回。");
         var text = reason?.Trim();
         if (string.IsNullOrEmpty(text) || text.Length > 2000) return Invalid("撤回原因為必填，最多 2000 個字元。");
         Withdraw(record, context, text);
-        return await SaveAsync($"公式「{record.Name}」第 {record.VersionNumber} 版已撤回；歷史計算不受影響。", cancellationToken);
+        return await SaveAsync(context, "WithdrawFormula", record, $"公式「{record.Name}」第 {record.VersionNumber} 版已撤回；歷史計算不受影響。", cancellationToken);
     }
 
     public static ManagedFormula ToFormula(ManagedFormulaRecord record) => new(
@@ -130,7 +130,8 @@ public sealed class FormulaGovernanceService(CarbonFootprintDbContext db, IOpera
         (await db.Units.AsNoTracking().Where(item => item.CatalogueVersion == UnitCatalogue.CurrentVersion).ToArrayAsync(cancellationToken))
         .Select(item => new UnitDefinition(item.Id, item.Code, item.Dimension, item.ScaleToCanonical, item.OffsetToCanonical, item.CanonicalCode, item.CatalogueVersion)));
 
-    private async Task<OperationResult> SaveAsync(string message, CancellationToken cancellationToken)
+    private async Task<OperationResult> SaveAsync(
+        OperationContext context, string operation, ManagedFormulaRecord record, string message, CancellationToken cancellationToken)
     {
         try
         {
@@ -139,9 +140,15 @@ public sealed class FormulaGovernanceService(CarbonFootprintDbContext db, IOpera
         }
         catch (DbUpdateConcurrencyException)
         {
-            db.ChangeTracker.Clear();
-            return OperationResult.Conflict;
+            return await StaleAsync(context, operation, record, cancellationToken);
         }
+    }
+
+    private async Task<OperationResult> StaleAsync(
+        OperationContext context, string operation, ManagedFormulaRecord record, CancellationToken cancellationToken)
+    {
+        await OperationAudit.RecordStaleRejectionAsync(db, context, record.OrganizationId, operation, Resource, record.Id, cancellationToken);
+        return OperationResult.Conflict;
     }
 
     private static OperationResult Invalid(string message) => OperationResult.Invalid("formula", message);

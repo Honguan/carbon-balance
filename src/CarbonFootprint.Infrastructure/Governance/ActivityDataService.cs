@@ -206,7 +206,8 @@ public sealed class ActivityDataService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            db.ChangeTracker.Clear();
+            await OperationAudit.RecordStaleRejectionAsync(
+                db, context, project.OrganizationId, "CorrectActivity", ActivityResource, supersedesActivityId!.Value, cancellationToken);
             return Invalid("此活動已由另一個操作更正或移除，請重新載入後再操作。");
         }
         catch (InvalidOperationException exception)
@@ -255,7 +256,7 @@ public sealed class ActivityDataService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            db.ChangeTracker.Clear();
+            await OperationAudit.RecordStaleRejectionAsync(db, context, OrganizationId, "RetireActivity", ActivityResource, activity.Id, cancellationToken);
             return OperationResult.Conflict;
         }
         return OperationResult.Success("活動已從目前盤查移除；歷史資料與佐證仍保留。", project.Id);

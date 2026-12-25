@@ -36,6 +36,8 @@ public sealed class FormulaGovernanceServiceTests
         Assert.Contains("未發布", (await SaveActivityAsync(fixture, first.Id)).Message);
         Assert.Contains("職責分離", (await ReviewAsync(organization, Author, first)).Message);
         Assert.Equal(OperationStatus.Conflict, (await RunAsync(organization, service => service.ReviewAsync(Reviewer, first.Id, first.RowVersion + 1, true, null, default))).Status);
+        await using (var db = Db(organization))
+            Assert.Equal(first.Id, (await db.AuditEvents.SingleAsync(item => item.Action == "concurrency.rejected")).ResourceId);
         Assert.Equal(OperationStatus.Invalid, (await ReviewAsync(organization, Reviewer, first, approve: false)).Status);
         Assert.True((await ReviewAsync(organization, Reviewer, first)).Succeeded);
 
