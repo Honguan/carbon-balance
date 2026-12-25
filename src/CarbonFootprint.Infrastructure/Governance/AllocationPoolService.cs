@@ -80,7 +80,7 @@ public sealed class AllocationPoolService(CarbonFootprintDbContext db, IOperatio
         var organizationId = scope.OrganizationId ?? throw new InvalidOperationException("缺少目前組織範圍。");
         var pool = await db.AllocationPools.SingleOrDefaultAsync(item => item.Id == poolId, cancellationToken);
         if (pool is null) return OperationResult.NotFound;
-        if (pool.RowVersion != rowVersion) return OperationResult.Conflict;
+        if (pool.RowVersion != rowVersion) return await StaleAsync();
         if (pool.Status != AllocationPoolStatus.Draft.ToString()) return OperationResult.Invalid("allocation", "只有草稿分配池可以核准。");
         if (pool.CreatedBy is not null && pool.CreatedBy == context.ActorId)
             return OperationResult.Invalid("allocation", "職責分離：建立分配池的成員不可核准自己的分配池。");
@@ -110,10 +110,15 @@ public sealed class AllocationPoolService(CarbonFootprintDbContext db, IOperatio
         }
         catch (DbUpdateConcurrencyException)
         {
-            db.ChangeTracker.Clear();
-            return OperationResult.Conflict;
+            return await StaleAsync();
         }
         return OperationResult.Success($"分配池「{pool.Name}」第 {pool.VersionNumber} 版已核准。");
+
+        async Task<OperationResult> StaleAsync()
+        {
+            await OperationAudit.RecordStaleRejectionAsync(db, context, pool.OrganizationId, "ApprovePool", Resource, pool.Id, cancellationToken);
+            return OperationResult.Conflict;
+        }
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

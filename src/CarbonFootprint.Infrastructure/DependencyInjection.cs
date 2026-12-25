@@ -54,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<IProductCatalogue, ProductCatalogueService>();
         services.AddScoped<IInventoryProjects, InventoryProjectService>();
         services.AddScoped<IInventoryExport, InventoryExportService>();
+        services.AddScoped<IRunReports, RunReportService>();
         services.AddScoped<OrganizationOnboardingService>();
         services.AddScoped<OrganizationInvitationService>();
         services.Configure<AdministratorBootstrapOptions>(

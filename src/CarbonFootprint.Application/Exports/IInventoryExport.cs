@@ -2,7 +2,8 @@ using CarbonFootprint.Application.Operations;
 
 namespace CarbonFootprint.Application.Exports;
 
-public sealed record ExportFile(byte[] Content, string ContentType, string FileName);
+/// <param name="Sha256">Archive digest; set for verification archives only.</param>
+public sealed record ExportFile(byte[] Content, string ContentType, string FileName, string? Sha256 = null);
 
 /// <summary><see cref="OperationStatus.Conflict"/> means the stored run failed its integrity check and nothing was exported.</summary>
 public sealed record ExportOutcome(OperationStatus Status, ExportFile? File = null);

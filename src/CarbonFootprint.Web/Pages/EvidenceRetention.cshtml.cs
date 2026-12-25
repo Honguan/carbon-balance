@@ -50,8 +50,8 @@ public sealed class EvidenceRetentionModel(
         return Page();
     }
 
-    public async Task<IActionResult> OnPostPeriodAsync(int? years, CancellationToken cancellationToken) => ModelState.IsValid
-        ? await CompleteAsync(await retention.SetPeriodAsync(Operation(), years, cancellationToken), cancellationToken)
+    public async Task<IActionResult> OnPostPeriodAsync(int? years, int? expectedYears, CancellationToken cancellationToken) => ModelState.IsValid
+        ? await CompleteAsync(await retention.SetPeriodAsync(Operation(), years, expectedYears, cancellationToken), cancellationToken)
         : await OnGetAsync(cancellationToken);
 
     public async Task<IActionResult> OnPostRequestAsync(Guid[] documentVersionId, string? reason, CancellationToken cancellationToken) =>

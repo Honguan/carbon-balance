@@ -16,15 +16,29 @@ public sealed class EvidenceRetentionService(
     private static readonly string[] ClosedInventoryStatuses = ["Superseded", "Expired", "Revoked", "Rejected"];
     private Guid OrganizationId => scope.OrganizationId ?? throw new InvalidOperationException("缺少目前組織範圍。");
 
-    public async Task<OperationResult> SetPeriodAsync(OperationContext context, int? years, CancellationToken cancellationToken)
+    public async Task<OperationResult> SetPeriodAsync(OperationContext context, int? years, int? expectedYears, CancellationToken cancellationToken)
     {
         if (!await authorizer.IsAllowedAsync(context, OrganizationPermission.ManageOrganization, requireMfa: true)) return OperationResult.Forbidden;
         if (years is < 1 or > MaxYears) return Invalid($"保存期限必須是 1 至 {MaxYears} 年的整數；留空表示永久保存。");
         var organization = await db.Organizations.SingleAsync(item => item.Id == OrganizationId, cancellationToken);
+        if (organization.EvidenceRetentionYears != expectedYears) return await StalePeriodAsync();
         organization.EvidenceRetentionYears = years;
         OperationAudit.AppendTracked(db, context, OrganizationId, "evidence.retention-period.set", "Organization", organization.Id);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return await StalePeriodAsync();
+        }
         return OperationResult.Success(years is null ? "佐證改為永久保存。" : $"佐證保存期限已設為 {years} 年；到期不會自動刪除。");
+
+        async Task<OperationResult> StalePeriodAsync()
+        {
+            await OperationAudit.RecordStaleRejectionAsync(db, context, OrganizationId, "SetRetentionPeriod", "Organization", OrganizationId, cancellationToken);
+            return OperationResult.Conflict;
+        }
     }
 
     public async Task<OperationResult> RequestAsync(
@@ -73,7 +87,7 @@ public sealed class EvidenceRetentionService(
         if (ids.Length is 0 or > MaxPerRequest) return Invalid($"請選擇 1 至 {MaxPerRequest} 筆申請。");
         var dispositions = await db.EvidenceDispositions.Where(item => ids.Contains(item.Id)).ToArrayAsync(cancellationToken);
         if (dispositions.Length != ids.Length) return OperationResult.NotFound;
-        if (dispositions.Any(item => item.Status != EvidenceDispositionStatus.Requested)) return OperationResult.Conflict;
+        if (dispositions.FirstOrDefault(item => item.Status != EvidenceDispositionStatus.Requested) is { } decided) return await StaleDecisionAsync(decided.Id);
         if (approve)
         {
             if (context.ActorId is null || dispositions.Any(item => item.RequestedBy == context.ActorId))
@@ -94,14 +108,19 @@ public sealed class EvidenceRetentionService(
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException exception)
         {
-            db.ChangeTracker.Clear();
-            return OperationResult.Conflict;
+            return await StaleDecisionAsync(((EvidenceDispositionRecord)exception.Entries[0].Entity).Id);
         }
         return OperationResult.Success(approve
             ? $"已核准處置 {ids.Length} 份佐證；檔案不可再下載，實體檔案由維運人員清除。"
             : $"已退回 {ids.Length} 筆處置申請。");
+
+        async Task<OperationResult> StaleDecisionAsync(Guid id)
+        {
+            await OperationAudit.RecordStaleRejectionAsync(db, context, OrganizationId, "DecideDisposition", Resource, id, cancellationToken);
+            return OperationResult.Conflict;
+        }
     }
 
     /// <summary>Versions past the retention period; empty when evidence is kept permanently.</summary>

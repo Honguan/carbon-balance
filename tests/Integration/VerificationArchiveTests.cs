@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using CarbonFootprint.Application.Operations;
 using CarbonFootprint.Domain.Modules.Calculations;
 using CarbonFootprint.Domain.Modules.Factors;
 using CarbonFootprint.Domain.Modules.Inventories;
@@ -89,7 +90,8 @@ public sealed class VerificationArchiveTests
     public async Task ArchiveDownload_IsAuthorizedAndAuditedWithTheArchiveDigest()
     {
         var (organizationId, _, runId, _, _) = await SeedCalculatedAsync();
-        ReportsModel Page(CarbonFootprintDbContext db, bool allowed) => new(db, new Authorization(allowed), new Scope(organizationId))
+        ReportsModel Page(CarbonFootprintDbContext db, bool allowed) => new(db, new Authorization(allowed), new Scope(organizationId),
+            InventoryServices.Reports(db, new Authorization(allowed), new Scope(organizationId)))
         {
             PageContext = new PageContext { HttpContext = new DefaultHttpContext() }
         };
@@ -106,6 +108,43 @@ public sealed class VerificationArchiveTests
         using var metadata = System.Text.Json.JsonDocument.Parse(audit.MetadataJson);
         Assert.Equal(digest, metadata.RootElement.GetProperty("archiveSha256").GetString());
         Assert.Equal("export", metadata.RootElement.GetProperty("operation").GetString());
+    }
+
+    [Fact]
+    public async Task RunReports_RefuseDeniedCallers_OtherOrganizations_AndDamagedSnapshots_WithoutAnAuditEvent()
+    {
+        var (organizationId, _, runId, _, _) = await SeedCalculatedAsync();
+        var damagedId = Guid.NewGuid();
+        await using (var db = CreateContext(organizationId))
+        {
+            var damaged = await db.CalculationRuns.AsNoTracking().SingleAsync(item => item.Id == runId);
+            (damaged.Id, damaged.InputSha256) = (damagedId, new string('0', 64));
+            db.CalculationRuns.Add(damaged);
+            await db.SaveChangesAsync();
+        }
+        async Task<OperationStatus[]> ExportAllAsync(Guid organization, Guid id, bool allowed)
+        {
+            await using var db = CreateContext(organization);
+            var reports = InventoryServices.Reports(db, new Authorization(allowed), new Scope(organization));
+            var caller = new OperationContext(new System.Security.Claims.ClaimsPrincipal(), Guid.NewGuid(), "run-reports", null);
+            return
+            [
+                (await reports.ExportInventoryCsvAsync(caller, id, default)).Status,
+                (await reports.ExportEvidenceIndexCsvAsync(caller, id, default)).Status,
+                (await reports.ExportManifestAsync(caller, id, default)).Status,
+                (await reports.ExportVerificationArchiveAsync(caller, id, null, null, default)).Status
+            ];
+        }
+
+        Assert.All(await ExportAllAsync(organizationId, runId, allowed: false), status => Assert.Equal(OperationStatus.Forbidden, status));
+        Assert.All(await ExportAllAsync(Guid.NewGuid(), runId, allowed: true), status => Assert.Equal(OperationStatus.NotFound, status));
+        Assert.All(await ExportAllAsync(organizationId, damagedId, allowed: true), status => Assert.Equal(OperationStatus.Conflict, status));
+        await using (var verify = CreateContext(organizationId))
+            Assert.False(await verify.AuditEvents.AnyAsync(item => item.Action.StartsWith("report.")));
+
+        Assert.All(await ExportAllAsync(organizationId, runId, allowed: true), status => Assert.Equal(OperationStatus.Succeeded, status));
+        await using (var verify = CreateContext(organizationId))
+            Assert.Equal(4, await verify.AuditEvents.CountAsync(item => item.Action.StartsWith("report.") && item.ResourceId == runId));
     }
 
     [Fact]
@@ -224,7 +263,7 @@ public sealed class VerificationArchiveTests
         async Task<ReportsModel> Page(int number)
         {
             await using var db = CreateContext(organizationId);
-            var page = new ReportsModel(db, new Authorization(true), new Scope(organizationId)) { RunPage = number, PageContext = new PageContext { HttpContext = new DefaultHttpContext() } };
+            var page = new ReportsModel(db, new Authorization(true), new Scope(organizationId), InventoryServices.Reports(db, new Authorization(true), new Scope(organizationId))) { RunPage = number, PageContext = new PageContext { HttpContext = new DefaultHttpContext() } };
             await page.OnGetAsync(default);
             return page;
         }

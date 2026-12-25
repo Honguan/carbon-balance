@@ -2443,6 +2443,7 @@ namespace CarbonFootprint.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<int?>("EvidenceRetentionYears")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer")
                         .HasColumnName("evidence_retention_years");
 

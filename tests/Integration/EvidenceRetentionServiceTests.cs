@@ -25,9 +25,9 @@ public sealed class EvidenceRetentionServiceTests
         var approver = Context() with { ActorId = Guid.NewGuid() };
 
         Assert.Empty(await EligibleAsync(organizationId));
-        Assert.Equal(OperationStatus.Forbidden, (await RunAsync(organizationId, service => service.SetPeriodAsync(requester, 5, default), allowed: false)).Status);
-        Assert.Equal(OperationStatus.Invalid, (await RunAsync(organizationId, service => service.SetPeriodAsync(requester, 0, default))).Status);
-        Assert.True((await RunAsync(organizationId, service => service.SetPeriodAsync(requester, 5, default))).Succeeded);
+        Assert.Equal(OperationStatus.Forbidden, (await RunAsync(organizationId, service => service.SetPeriodAsync(requester, 5, null, default), allowed: false)).Status);
+        Assert.Equal(OperationStatus.Invalid, (await RunAsync(organizationId, service => service.SetPeriodAsync(requester, 0, null, default))).Status);
+        Assert.True((await RunAsync(organizationId, service => service.SetPeriodAsync(requester, 5, null, default))).Succeeded);
         Assert.Equal([old], await EligibleAsync(organizationId));
 
         foreach (var protectedId in new[] { recent, recentlyLocked, publishedFactor })
@@ -66,6 +66,23 @@ public sealed class EvidenceRetentionServiceTests
                 .Select(item => item.Action).ToArrayAsync()).Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public async Task RetentionPeriod_ChangedByAnotherManager_IsNotOverwrittenAndTheRejectionIsAudited()
+    {
+        var organizationId = (await SeedAsync("Draft", withActivity: false)).OrganizationId;
+        Assert.True((await RunAsync(organizationId, service => service.SetPeriodAsync(Context(), 5, null, default))).Succeeded);
+
+        Assert.Equal(OperationStatus.Conflict, (await RunAsync(organizationId, service => service.SetPeriodAsync(Context(), 3, null, default))).Status);
+
+        // Both requests saw five years; PostgreSQL lets exactly one of them win.
+        var results = await Task.WhenAll(new[] { 7, 9 }.Select(years =>
+            RunAsync(organizationId, service => service.SetPeriodAsync(Context(), years, 5, default))));
+        Assert.Equal([OperationStatus.Succeeded, OperationStatus.Conflict], results.Select(result => result.Status).Order());
+        await using var db = Db(organizationId);
+        Assert.Equal(results[0].Succeeded ? 7 : 9, (await db.Organizations.SingleAsync()).EvidenceRetentionYears);
+        Assert.Equal(2, await db.AuditEvents.CountAsync(item => item.Action == "concurrency.rejected" && item.ResourceId == organizationId));
+    }
+
     [Theory]
     [InlineData("Draft")]
     [InlineData("Approved")]
@@ -80,7 +97,7 @@ public sealed class EvidenceRetentionServiceTests
             await db.EmissionFactorVersions.Where(item => item.Id == fixture.FactorId)
                 .ExecuteUpdateAsync(set => set.SetProperty(item => item.PublicationStatus, "Withdrawn"));
         }
-        Assert.True((await RunAsync(fixture.OrganizationId, service => service.SetPeriodAsync(Context(), 1, default))).Succeeded);
+        Assert.True((await RunAsync(fixture.OrganizationId, service => service.SetPeriodAsync(Context(), 1, null, default))).Succeeded);
         Assert.Empty(await EligibleAsync(fixture.OrganizationId));
 
         await SetStatusAsync(fixture, "Revoked");
